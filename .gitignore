@@ -19,3 +19,11 @@ coverage/
 
 # Eval candidates are exported from a private instance and curated by hand
 /evals/candidates/
+
+# Local synthetic database (PGlite) and test output
+.pglite/
+.pglite-e2e/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts

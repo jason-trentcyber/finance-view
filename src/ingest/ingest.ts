@@ -1,0 +1,143 @@
+import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import type { Db } from "@/db/client";
+import { accounts, annotations, balances, bankTransactions, holdings, rules, transferLinks } from "@/db/schema";
+import { getCategory } from "@/domain/categories";
+import type { IsoDate } from "@/domain/dates";
+import type { NamingProvider } from "@/naming/provider";
+import { findRule } from "@/naming/rules";
+import { accountKind, matchTransfers } from "./transfers";
+
+/**
+ * One ingestion interface for every way data arrives (ADR-0003). File import
+ * and an optional aggregator are later sources; milestone 1 has the synthetic
+ * household. A source only produces records. It never decides names,
+ * categories or transfers; ingestion does that the same way for all of them.
+ */
+export interface IngestionBatch {
+  transactions: {
+    accountId: string;
+    externalId: string;
+    postedOn: IsoDate;
+    amountCents: number;
+    description: string;
+    balanceCents: number | null;
+  }[];
+  balances?: { accountId: string; asOf: IsoDate; balanceCents: number; source: "statement" | "manual" }[];
+  holdings?: { accountId: string; asOf: IsoDate; symbol: string; quantity: number; priceCents: number; valueCents: number }[];
+}
+
+export interface IngestionSource {
+  readonly id: string;
+  read(): Promise<IngestionBatch>;
+}
+
+export interface IngestResult {
+  inserted: number;
+  skipped: number;
+  transfersLinked: number;
+  named: number;
+  needsReview: number;
+}
+
+const CHUNK = 400;
+
+async function insertChunked<T>(items: readonly T[], insert: (chunk: T[]) => Promise<unknown>) {
+  for (let i = 0; i < items.length; i += CHUNK) await insert(items.slice(i, i + CHUNK));
+}
+
+export async function ingest(db: Db, batch: IngestionBatch, provider: NamingProvider): Promise<IngestResult> {
+  const insertedIds: number[] = [];
+  await insertChunked(batch.transactions, async (chunk) => {
+    const rows = await db
+      .insert(bankTransactions)
+      .values(
+        chunk.map((t) => ({
+          accountId: t.accountId,
+          externalId: t.externalId,
+          postedOn: t.postedOn,
+          amountCents: t.amountCents,
+          originalDescription: t.description,
+          originalBalanceCents: t.balanceCents,
+        })),
+      )
+      // Re-importing a record that is already here changes nothing.
+      .onConflictDoNothing({ target: [bankTransactions.accountId, bankTransactions.externalId] })
+      .returning({ id: bankTransactions.id });
+    insertedIds.push(...rows.map((r) => r.id));
+  });
+  if (batch.balances?.length) {
+    await insertChunked(batch.balances, (chunk) => db.insert(balances).values(chunk).onConflictDoNothing());
+  }
+  if (batch.holdings?.length) {
+    await insertChunked(batch.holdings, (chunk) => db.insert(holdings).values(chunk).onConflictDoNothing());
+  }
+
+  // Name first, so a transaction a rule knows is a loan payment or a purchase is never paired as a transfer.
+  const { named, needsReview } = await nameTransactions(db, insertedIds, provider);
+  const transfersLinked = await linkTransfers(db);
+  return { inserted: insertedIds.length, skipped: batch.transactions.length - insertedIds.length, transfersLinked, named, needsReview };
+}
+
+/** Pairs transactions that are not yet part of a transfer. */
+export async function linkTransfers(db: Db): Promise<number> {
+  const acctRows = await db.select({ id: accounts.id, type: accounts.type }).from(accounts);
+  const types = new Map(acctRows.map((a) => [a.id, a.type]));
+  const linked = await db.select({ o: transferLinks.outTransactionId, i: transferLinks.inTransactionId }).from(transferLinks);
+  const used = linked.flatMap((l) => [l.o, l.i]);
+  const free = await db
+    .select({
+      id: bankTransactions.id,
+      accountId: bankTransactions.accountId,
+      postedOn: bankTransactions.postedOn,
+      amountCents: bankTransactions.amountCents,
+      categoryId: annotations.categoryId,
+    })
+    .from(bankTransactions)
+    .leftJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+    .where(used.length ? notInArray(bankTransactions.id, used) : undefined);
+  const pairs = matchTransfers(
+    free.map((t) => ({ ...t, categoryKind: getCategory(t.categoryId)?.kind ?? null })),
+    (id) => accountKind(types.get(id) ?? ""),
+  );
+  await insertChunked(pairs, (chunk) => db.insert(transferLinks).values(chunk));
+  return pairs.length;
+}
+
+/**
+ * Names transactions that have no readable layer yet. Rules first; then the
+ * provider for the rest; anything still uncertain stays unnamed with status
+ * "needs_review". Nothing here writes to the bank's record.
+ */
+export async function nameTransactions(db: Db, transactionIds: readonly number[], provider: NamingProvider) {
+  if (transactionIds.length === 0) return { named: 0, needsReview: 0 };
+  const ruleRows = await db.select().from(rules);
+  const pending: { id: number; description: string }[] = [];
+  for (let i = 0; i < transactionIds.length; i += CHUNK) {
+    const ids = transactionIds.slice(i, i + CHUNK);
+    const rows = await db
+      .select({ id: bankTransactions.id, description: bankTransactions.originalDescription })
+      .from(bankTransactions)
+      .leftJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+      .where(and(inArray(bankTransactions.id, ids), isNull(annotations.transactionId)));
+    pending.push(...rows);
+  }
+
+  const out: (typeof annotations.$inferInsert)[] = [];
+  const unmatched: typeof pending = [];
+  for (const t of pending) {
+    const rule = findRule(ruleRows, t.description);
+    if (rule) out.push({ transactionId: t.id, readableName: rule.readableName, categoryId: rule.categoryId, status: "rule", ruleId: rule.id });
+    else unmatched.push(t);
+  }
+  if (unmatched.length) {
+    const suggestions = await provider.suggest(unmatched.map((t) => ({ description: t.description })));
+    unmatched.forEach((t, i) => {
+      const s = suggestions[i];
+      if (s?.confident) out.push({ transactionId: t.id, readableName: s.readableName, categoryId: s.categoryId, status: "provider", ruleId: null });
+      else out.push({ transactionId: t.id, readableName: null, categoryId: null, status: "needs_review", ruleId: null });
+    });
+  }
+  await insertChunked(out, (chunk) => db.insert(annotations).values(chunk));
+  const needsReview = out.filter((o) => o.status === "needs_review").length;
+  return { named: out.length - needsReview, needsReview };
+}
