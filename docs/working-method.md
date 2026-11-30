@@ -38,7 +38,7 @@ Checked against Claude Code 2.1.326 and its documentation on 2026-11-30.
 | Deny rules in project settings | Work. A file read and a shell read of a denied path were both refused in this repository. |
 | Auto mode | Available. `permissions.defaultMode: "auto"` takes effect only from user or managed settings, not from a repository's settings file. |
 | Trusted repositories, domains and services for auto mode | Set in `autoMode.environment`, in plain language. The classifier reads it from user settings only, so that a checked-in file cannot grant itself trust. |
-| Sandbox on Linux | Needs `bubblewrap` and `socat`. When one is missing, commands run unsandboxed with a warning unless `sandbox.failIfUnavailable` is set. On Ubuntu with the restriction on unprivileged user namespaces turned on, both can be installed and sandboxed commands still fail; the tool's documentation gives an AppArmor profile or a `sysctl` change as the fix. Neither has been applied on the maintainer's machine. |
+| Sandbox on Linux | Needs `bubblewrap` and `socat`. When one is missing, commands run unsandboxed with a warning unless `sandbox.failIfUnavailable` is set. On Ubuntu with the restriction on unprivileged user namespaces turned on, both can be installed and every sandboxed command still fails, because the stock AppArmor profile confines what runs inside `bwrap` and blocks the sandbox's Unix-socket filter. The fix is below. Turning the filter off with `allowAllUnixSockets` also makes commands run, but leaves the Docker socket reachable from inside the sandbox, so it is not used here. |
 | Cloud sessions | Available on paid individual plans. Network access is limited by default; other hosts are added per environment. |
 | A coordinating session over parallel threads | The Projects feature is in public beta and rolling out gradually. It is not available on the maintainer's account as of 2026-11-30. Until it is, one large cloud session per milestone is the way of working. |
 | CI auto-fix and merge-when-ready | Documented. Not yet tried here. |
@@ -60,6 +60,17 @@ Two settings cannot come from this repository, by design of the tool, so each de
 ```
 
 On Linux, install the sandbox dependencies before the first local session: `sudo apt-get install bubblewrap socat`. Run `/sandbox` in a session to confirm nothing is missing.
+
+On Ubuntu, if sandboxed commands fail with `apply-seccomp: write /proc/self/setgroups ... Permission denied`, the stock profile `/etc/apparmor.d/bwrap-userns-restrict` is the cause. It is also named `bwrap`, so it has to be unloaded and moved out before the profile from the Claude Code sandboxing documentation is installed as `/etc/apparmor.d/bwrap`:
+
+```
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+sudo mv /etc/apparmor.d/bwrap-userns-restrict /etc/bwrap-userns-restrict.bak
+# write the documented profile to /etc/apparmor.d/bwrap, then:
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+This lets any program on the machine create user namespaces through `bwrap`, which Ubuntu otherwise restricts. Afterwards, check that a sandboxed command cannot write outside the repository, read `~/.ssh`, reach an unlisted host or open the Docker socket.
 
 ## Writing an issue
 
