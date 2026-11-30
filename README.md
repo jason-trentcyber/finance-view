@@ -2,7 +2,22 @@
 
 A dashboard that shows one household all of its finances and investments in one place: net worth over time, monthly cashflow and recurring charges, with bank transactions translated into something readable. It is read-only. It never moves money.
 
-Status: scope and method are settled. No application code yet.
+Status: milestone 1, a dashboard over a synthetic household.
+
+## Running it
+
+Node 22 or later. No database server is needed: without `DATABASE_URL` the app uses PGlite, which is Postgres compiled to WASM, and fills it with the synthetic household on first start. Optional settings are in `env.example`.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Run locally at http://localhost:3000 |
+| `npm run lint` | ESLint and the TypeScript compiler |
+| `npm test` | Unit and database tests (Vitest, in-memory Postgres) |
+| `npm run build` | Production build |
+| `npm run test:e2e` | Browser tests against the production build, including the 390 px phone layout (run `npm run build` first) |
+| `npm run db:reset` | Start again from a freshly generated synthetic household |
+
+CI runs lint, test, build and the browser tests on every pull request (`.github/workflows/ci.yml`).
 
 ## How it is built
 

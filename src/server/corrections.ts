@@ -1,0 +1,160 @@
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "@/db/client";
+import { annotations, bankTransactions, correctionChanges, corrections, rules } from "@/db/schema";
+import { CATEGORIES, type CategoryId } from "@/domain/categories";
+import { nameTransactions } from "@/ingest/ingest";
+import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
+import { normalizeDescription, ruleMatches } from "@/naming/rules";
+
+type AnnotationRow = typeof annotations.$inferSelect;
+
+const categoryIds = CATEGORIES.map((c) => c.id) as [CategoryId, ...CategoryId[]];
+
+/**
+ * What a person can change: the readable name and the category, and whether
+ * to make a rule. The schema is strict, so a request that also carries an
+ * amount, date, balance or description is refused as a whole.
+ */
+export const correctionInput = z
+  .object({
+    transactionId: z.number().int().positive(),
+    readableName: z.string().trim().min(1).max(80),
+    categoryId: z.enum(categoryIds),
+    rule: z
+      .object({
+        pattern: z.string().trim().min(3).max(100),
+        match: z.enum(["contains", "exact"]),
+      })
+      .strict()
+      .nullable()
+      .default(null),
+  })
+  .strict();
+
+export type CorrectionInput = z.input<typeof correctionInput>;
+
+export class CorrectionError extends Error {}
+
+/** A suggested rule pattern: the description without reference numbers. */
+export function suggestPattern(description: string): string {
+  return normalizeDescription(description)
+    .split(" ")
+    .filter((w) => w && !/\d/.test(w))
+    .join(" ");
+}
+
+/**
+ * Corrects a transaction's readable name and category. With a rule, the rule
+ * is saved and applied to every existing transaction it matches that a person
+ * has not named by hand; ingestion applies it to future transactions. Every
+ * annotation it changes is recorded first, so undo can put it back exactly.
+ */
+export async function correctTransaction(db: Db, raw: CorrectionInput) {
+  const input = correctionInput.parse(raw);
+  return db.transaction(async (tx) => {
+    const [target] = await tx.select().from(bankTransactions).where(eq(bankTransactions.id, input.transactionId));
+    if (!target) throw new CorrectionError("transaction not found");
+
+    let rule: typeof rules.$inferSelect | null = null;
+    let affected: { id: number; description: string }[] = [{ id: target.id, description: target.originalDescription }];
+    if (input.rule) {
+      if (!ruleMatches(input.rule, target.originalDescription)) throw new CorrectionError("the rule does not match this transaction");
+      const [inserted] = await tx
+        .insert(rules)
+        .values({ pattern: input.rule.pattern, match: input.rule.match, readableName: input.readableName, categoryId: input.categoryId, origin: "user" })
+        .returning();
+      rule = inserted!;
+      const all = await tx
+        .select({ id: bankTransactions.id, description: bankTransactions.originalDescription, status: annotations.status })
+        .from(bankTransactions)
+        .leftJoin(annotations, eq(annotations.transactionId, bankTransactions.id));
+      affected = all.filter((t) => t.id === target.id || (t.status !== "manual" && ruleMatches(input.rule!, t.description)));
+    }
+
+    const ids = affected.map((a) => a.id);
+    const before = new Map<number, AnnotationRow>();
+    for (let i = 0; i < ids.length; i += 500) {
+      for (const row of await tx.select().from(annotations).where(inArray(annotations.transactionId, ids.slice(i, i + 500)))) before.set(row.transactionId, row);
+    }
+
+    const [correction] = await tx
+      .insert(corrections)
+      .values({
+        summary: `${target.originalDescription} → ${input.readableName}${rule ? ` (rule: ${rule.match} "${rule.pattern}")` : ""}`,
+        ruleId: rule?.id ?? null,
+        ruleSnapshot: rule,
+      })
+      .returning();
+
+    const afterRows: AnnotationRow[] = affected.map((a) => ({
+      transactionId: a.id,
+      readableName: input.readableName,
+      categoryId: input.categoryId,
+      // The one the person corrected is theirs; the rest were named by their rule.
+      status: a.id === target.id ? "manual" : "rule",
+      ruleId: rule?.id ?? null,
+    }));
+    for (let i = 0; i < afterRows.length; i += 500) {
+      const chunk = afterRows.slice(i, i + 500);
+      await tx.insert(correctionChanges).values(chunk.map((after) => ({ correctionId: correction!.id, transactionId: after.transactionId, before: before.get(after.transactionId) ?? null, after })));
+      for (const after of chunk) {
+        await tx
+          .insert(annotations)
+          .values(after)
+          .onConflictDoUpdate({ target: annotations.transactionId, set: { readableName: after.readableName, categoryId: after.categoryId, status: after.status, ruleId: after.ruleId } });
+      }
+    }
+    return { correctionId: correction!.id, ruleId: rule?.id ?? null, affected: afterRows.length };
+  });
+}
+
+/**
+ * Undoes a correction: every annotation it changed goes back to exactly what
+ * it was, and the rule it created is removed. Transactions that arrived later
+ * and were named by that rule are named again without it. A correction can be
+ * undone only if no later correction still in place touched the same
+ * transactions, since undoing it would silently overwrite that later one.
+ */
+export async function undoCorrection(db: Db, correctionId: number, provider: NamingProvider = defaultNamingProvider()) {
+  const renamed = await db.transaction(async (tx) => {
+    const [c] = await tx.select().from(corrections).where(eq(corrections.id, correctionId));
+    if (!c) throw new CorrectionError("correction not found");
+    if (c.undoneAt) throw new CorrectionError("already undone");
+    const changes = await tx.select().from(correctionChanges).where(eq(correctionChanges.correctionId, c.id));
+    const ids = changes.map((ch) => ch.transactionId);
+
+    const later = await tx
+      .select({ id: corrections.id, txId: correctionChanges.transactionId })
+      .from(corrections)
+      .innerJoin(correctionChanges, eq(correctionChanges.correctionId, corrections.id))
+      .where(and(isNull(corrections.undoneAt), ne(corrections.id, c.id)));
+    if (later.some((l) => l.id > c.id && ids.includes(l.txId))) throw new CorrectionError("a later correction changed the same transactions; undo that one first");
+
+    for (const ch of changes) {
+      const before = ch.before as AnnotationRow | null;
+      if (before === null) await tx.delete(annotations).where(eq(annotations.transactionId, ch.transactionId));
+      else
+        await tx
+          .update(annotations)
+          .set({ readableName: before.readableName, categoryId: before.categoryId, status: before.status, ruleId: before.ruleId })
+          .where(eq(annotations.transactionId, ch.transactionId));
+    }
+
+    let orphaned: number[] = [];
+    if (c.ruleId !== null) {
+      // Transactions ingested after the correction and named by this rule.
+      const named = await tx.select({ id: annotations.transactionId }).from(annotations).where(eq(annotations.ruleId, c.ruleId));
+      orphaned = named.map((n) => n.id).filter((id) => !ids.includes(id));
+      if (orphaned.length) await tx.delete(annotations).where(inArray(annotations.transactionId, orphaned));
+      await tx.delete(rules).where(eq(rules.id, c.ruleId));
+    }
+    await tx.update(corrections).set({ undoneAt: new Date() }).where(eq(corrections.id, c.id));
+    return orphaned;
+  });
+  if (renamed.length) await nameTransactions(db, renamed, provider);
+}
+
+export async function listCorrections(db: Db, limit = 20) {
+  return db.select().from(corrections).orderBy(desc(corrections.id)).limit(limit);
+}
