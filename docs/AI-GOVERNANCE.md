@@ -58,9 +58,9 @@ Rules an agent could break in a way that cannot be taken back are enforced outsi
 | Rule | Mechanism | State |
 |---|---|---|
 | Agents do not read `.env` files, SSH keys, cloud and cluster credentials, or the maintainer's documents | `permissions.deny` in `.claude/settings.json` | Committed. Verified 2026-11-30: a file read and a shell `cat` of a denied path were both refused. |
-| A test run or dependency cannot read those paths either | `sandbox` in `.claude/settings.json` | Committed. Not active on the maintainer's development machine until the sandbox's network relay package is installed; until then shell commands run unsandboxed. |
+| A test run or dependency cannot read those paths either | `sandbox` in `.claude/settings.json` | Committed. Not working on the maintainer's development machine: checked 2026-11-30, the sandbox starts but the operating system's restriction on nested user namespaces makes every sandboxed command fail. Coding sessions therefore run as cloud sessions, not on that machine. |
 | Agents do not discard uncommitted work, force-push, merge, approve, or apply infrastructure | `permissions.deny` in `.claude/settings.json` | Committed. Shell rules match a command as written, so these are a backstop, not the only control. |
-| No direct, forced or deleting pushes to `main`; every change arrives by pull request | Branch ruleset in `.github/rulesets/` | Not built. Lands when the remote repository is created. |
+| No direct, forced or deleting pushes to `main`; every change arrives by pull request | Branch ruleset, source of truth `.github/rulesets/main.json`, no bypass actors | Applied 2026-11-30. Zero required approvals, because a single maintainer cannot approve their own pull request. Required status checks are added to it as each check is built. |
 | Label, `Model:` line and linked issue are present | `pr-lint` check | Not built. Milestone 1. |
 | Lint after each edit, the touched tests when a task completes, the full suite before a session ends | Hooks in `.claude/settings.json`; a failing hook exits with status 2 so the task is sent back | Not built. Lands with the first code, since there is nothing to check yet. |
 | Tier 1 merges on green; tiers 2 and 3 wait for the maintainer | Auto-merge workflow keyed on changed paths | Not built. Milestone 1. |
