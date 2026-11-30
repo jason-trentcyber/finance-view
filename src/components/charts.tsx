@@ -29,21 +29,34 @@ export function NetWorthChart({ data }: { data: { label: string; net: number }[]
   );
 }
 
-export function CashflowChart({ data }: { data: { label: string; income: number; spending: number }[] }) {
+/**
+ * Income as one bar; money out as a second bar stacked from spending and
+ * loan payments, so the stack's height is everything that left. Loan payments
+ * stay their own series: they are not spending.
+ */
+export function CashflowChart({ data }: { data: { label: string; income: number; spending: number; loans: number }[] }) {
   const config = {
     income: { label: "Income", color: "var(--chart-1)" },
     spending: { label: "Spending", color: "var(--chart-2)" },
+    loans: { label: "Loan payments", color: "var(--chart-3)" },
   } satisfies ChartConfig;
+  // A 2px paper-coloured edge separates the stacked segments.
+  const gap = { stroke: "var(--background)", strokeWidth: 2 } as const;
   return (
-    <ChartContainer config={config} className="aspect-auto h-60 w-full" aria-label="Income and spending by month">
+    <ChartContainer config={config} className="aspect-auto h-60 w-full" aria-label="Income, and money out split into spending and loan payments, by month">
       <BarChart data={data} margin={{ left: 4, right: 8, top: 8 }} barGap={2}>
         <CartesianGrid vertical={false} strokeOpacity={0.5} />
         <XAxis dataKey="label" {...axis} minTickGap={16} />
         <YAxis {...axis} width={56} tickFormatter={(v: number) => moneyCompact(v * 100)} />
-        <ChartTooltip cursor={{ fillOpacity: 0.3 }} content={<ChartTooltipContent formatter={(v, name) => `${config[name as keyof typeof config]?.label ?? name} ${tooltipMoney(v)}`} />} />
-        <ChartLegend content={<ChartLegendContent />} />
-        <Bar dataKey="income" fill="var(--color-income)" radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
-        <Bar dataKey="spending" fill="var(--color-spending)" radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+        <ChartTooltip
+          cursor={{ fillOpacity: 0.3 }}
+          content={<ChartTooltipContent formatter={(v, name) => `${config[name as keyof typeof config]?.label ?? name} ${tooltipMoney(v)}`} />}
+        />
+        {/* Legend in series order (income, then the stack from the bottom up), not Recharts' default alphabetical order. */}
+        <ChartLegend content={<ChartLegendContent />} itemSorter={null} />
+        <Bar dataKey="income" stackId="in" fill="var(--color-income)" radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+        <Bar dataKey="spending" stackId="out" fill="var(--color-spending)" radius={[0, 0, 0, 0]} maxBarSize={18} isAnimationActive={false} {...gap} />
+        <Bar dataKey="loans" stackId="out" fill="var(--color-loans)" radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} {...gap} />
       </BarChart>
     </ChartContainer>
   );

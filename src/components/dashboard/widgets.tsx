@@ -84,19 +84,28 @@ export function CashflowWidget({ d }: { d: DashboardData }) {
   const total = d.cashflow.reduce((s, m) => ({ i: s.i + m.incomeCents, s: s.s + m.spendingCents, d: s.d + m.debtPaymentsCents }), { i: 0, s: 0, d: 0 });
   return (
     <Section title="Monthly cashflow" aside={`${formatMonth(d.months[0]!)} to ${formatMonth(d.months.at(-1)!)}`} data-testid="widget-cashflow">
-      <div className="mb-3 grid grid-cols-3 gap-3">
+      <div className="mb-3 grid grid-cols-2 gap-3">
         <Stat label="Income" value={money(total.i, { whole: true })} />
-        <Stat label="Spending" value={money(total.s, { whole: true })} />
-        <Stat label="Loan payments" value={money(total.d, { whole: true })} />
+        <Stat
+          label="Money out"
+          value={<span data-testid="money-out">{money(total.s + total.d, { whole: true })}</span>}
+          note={`Spending ${money(total.s, { whole: true })} · loan payments ${money(total.d, { whole: true })}`}
+        />
       </div>
-      <CashflowChart data={d.cashflow.map((m) => ({ label: formatMonth(m.month), income: m.incomeCents / 100, spending: m.spendingCents / 100 }))} />
+      <CashflowChart data={d.cashflow.map((m) => ({ label: formatMonth(m.month), income: m.incomeCents / 100, spending: m.spendingCents / 100, loans: m.debtPaymentsCents / 100 }))} />
       <p className="mt-2 text-xs text-muted-foreground">
-        Transfers between your own accounts, card payments and investment contributions are neither income nor spending. Refunds reduce spending. Loan and mortgage payments are shown on their own.
+        Money out is spending plus loan and mortgage payments, stacked in that order. Loan payments are kept apart from spending because part of each one pays down a debt. Transfers between your own accounts, card payments and investment contributions are neither income nor money out. Refunds reduce spending.
       </p>
       <NumbersTable
         summary="Show the numbers"
-        head={["Month", "Income", "Spending", "Loans", "Net"]}
-        rows={d.cashflow.map((m) => [formatMonth(m.month), money(m.incomeCents, { whole: true }), money(m.spendingCents, { whole: true }), money(m.debtPaymentsCents, { whole: true }), money(m.netCents, { whole: true })])}
+        head={["Month", "Income", "Spending", "Loans", "Money out"]}
+        rows={d.cashflow.map((m) => [
+          formatMonth(m.month),
+          money(m.incomeCents, { whole: true }),
+          money(m.spendingCents, { whole: true }),
+          money(m.debtPaymentsCents, { whole: true }),
+          money(m.spendingCents + m.debtPaymentsCents, { whole: true }),
+        ])}
       />
     </Section>
   );

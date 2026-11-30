@@ -36,10 +36,10 @@
   --input: #d3cab7;
   --ring: #4a6aa5;
 
-  /* Data colours, validated against the paper surface (both pass every check). */
+  /* Data colours, validated as a set against the paper surface (all pairs pass every check). */
   --chart-1: #2f5fb3;
   --chart-2: #c9611f;
-  --chart-3: #00a888;
+  --chart-3: #00866e;
   --chart-4: #6a4ce2;
   --chart-5: #ee7fac;
 

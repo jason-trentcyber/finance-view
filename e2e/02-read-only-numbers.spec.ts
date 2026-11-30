@@ -64,3 +64,17 @@ test("recurring charges show cadence, next date, the price change, and no next d
   await page.getByRole("button", { name: "Clear decision for Tunebox Music" }).click();
   await expect(page.getByRole("button", { name: "Confirm Tunebox Music" })).toBeVisible();
 });
+
+// Loan payments stay out of spending, but are drawn and totalled as money out.
+test("cashflow shows money out as spending plus loan payments, with loan payments as their own series", async ({ page }) => {
+  await page.goto("/");
+  const widget = page.getByTestId("widget-cashflow");
+  const dollars = (s: string) => Number(s.replace(/[^0-9.]/g, ""));
+  const note = await widget.getByText(/^Spending \$[\d,]+ · loan payments \$[\d,]+$/).innerText();
+  const [spending, loans] = note.match(/\$[\d,]+/g)!.map(dollars);
+  expect(loans).toBeGreaterThan(0);
+  expect(dollars(await widget.getByTestId("money-out").innerText())).toBe(spending! + loans!);
+  for (const name of ["Income", "Spending", "Loan payments"]) await expect(widget.locator(".recharts-wrapper").locator("..").getByText(name, { exact: true })).toBeVisible();
+  // Three series, two of them stacked: 14 months of bars each.
+  await expect(widget.locator(".recharts-bar-rectangle")).toHaveCount(14 * 3);
+});
