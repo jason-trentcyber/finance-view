@@ -1,0 +1,21 @@
+# Real household data and instance configuration never live in this repository.
+# See REQUIREMENTS.md "Real data boundary".
+.env
+.env.*
+/data/
+/private/
+*.ofx
+*.qfx
+*.qif
+
+# Agent and editor state that is per-developer
+.claude/settings.local.json
+
+# Build output and dependencies
+node_modules/
+.next/
+dist/
+coverage/
+
+# Eval candidates are exported from a private instance and curated by hand
+/evals/candidates/
