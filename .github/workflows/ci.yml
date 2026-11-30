@@ -17,6 +17,23 @@ jobs:
     name: Lint, test and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A real, throwaway Postgres for the DATABASE_URL safety tests (src/db/safety.test.ts).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fv
+          POSTGRES_PASSWORD: fv
+          POSTGRES_DB: fv_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fv -d fv_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://fv:fv@localhost:5432/fv_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

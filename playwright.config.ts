@@ -20,6 +20,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { PGLITE_DIR: ".pglite-e2e" },
+    // Always the throwaway PGlite database, never a DATABASE_URL from the shell.
+    env: { PGLITE_DIR: ".pglite-e2e", DATABASE_URL: "" },
   },
 });

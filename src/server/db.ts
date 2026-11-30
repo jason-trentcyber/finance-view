@@ -1,18 +1,20 @@
 import "server-only";
 import { openDb, type Db } from "@/db/client";
-import { isSeeded, seedSynthetic } from "@/synthetic/seed";
+import { dbKind, ensureSynthetic } from "@/db/safety";
+import { seedSynthetic } from "@/synthetic/seed";
 
 const globalForDb = globalThis as unknown as { __financeViewDb?: Promise<Db> };
 
 /**
  * The application's database, opened once per server process. An empty
- * database is filled with the synthetic household; this repository never
- * holds real data.
+ * database gets the synthetic household only with the opt-in (on by default
+ * for PGlite, off for DATABASE_URL); otherwise opening it fails with a message
+ * saying how to opt in.
  */
 export function getDb(): Promise<Db> {
   globalForDb.__financeViewDb ??= (async () => {
     const { db } = await openDb();
-    if (!(await isSeeded(db))) await seedSynthetic(db);
+    await ensureSynthetic(db, dbKind(), seedSynthetic);
     return db;
   })().catch((error) => {
     globalForDb.__financeViewDb = undefined;

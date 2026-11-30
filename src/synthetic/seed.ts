@@ -1,7 +1,7 @@
-import { sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { accounts, dashboardSettings, householdMeta, rules, securities } from "@/db/schema";
 import { DEFAULT_CONFIG } from "@/config/dashboard";
+import { SYNTHETIC_MARKER } from "@/db/safety";
 import { ingest, type IngestionSource } from "@/ingest/ingest";
 import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
 import { DEFAULT_SEED, generateHousehold, type SyntheticHousehold } from "./household";
@@ -19,12 +19,7 @@ export class SyntheticSource implements IngestionSource {
   }
 }
 
-export async function isSeeded(db: Db): Promise<boolean> {
-  const rows = await db.select({ n: sql<number>`count(*)::int` }).from(accounts);
-  return (rows[0]?.n ?? 0) > 0;
-}
-
-/** Loads the synthetic household into an empty database. */
+/** Loads the synthetic household into an empty database. Callers go through ensureSynthetic, which checks the opt-in. */
 export async function seedSynthetic(db: Db, options: { seed?: number; provider?: NamingProvider } = {}) {
   const household = generateHousehold(options.seed ?? DEFAULT_SEED);
   await db.insert(accounts).values(household.accounts.map((a) => ({ ...a, lastUpdatedAt: new Date(a.lastUpdatedAt) })));
@@ -33,7 +28,8 @@ export async function seedSynthetic(db: Db, options: { seed?: number; provider?:
   await db.insert(householdMeta).values([
     { key: "as_of", value: household.asOf },
     { key: "seed", value: String(household.seed) },
-    { key: "dataset", value: "synthetic" },
+    // The marker that lets db:reset touch a DATABASE_URL database (src/db/safety.ts).
+    SYNTHETIC_MARKER,
   ]);
   await db.insert(dashboardSettings).values({ id: 1, widgets: DEFAULT_CONFIG.widgets, filter: DEFAULT_CONFIG.filter });
   const result = await ingest(db, await new SyntheticSource(household).read(), options.provider ?? defaultNamingProvider());

@@ -17,6 +17,8 @@ Node 22 or later. No database server is needed: without `DATABASE_URL` the app u
 | `npm run test:e2e` | Browser tests against the production build, including the 390 px phone layout (run `npm run build` first) |
 | `npm run db:reset` | Start again from a freshly generated synthetic household |
 
+Against a Postgres server (`DATABASE_URL`), nothing is seeded unless `FV_SEED_SYNTHETIC=true`, and `npm run db:reset` refuses any database that is not marked as the synthetic household. The tests for that need a throwaway server in `TEST_DATABASE_URL`; CI provides one.
+
 CI runs lint, test, build and the browser tests on every pull request (`.github/workflows/ci.yml`).
 
 ## How it is built
