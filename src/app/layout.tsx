@@ -7,6 +7,7 @@ import { annotations } from "@/db/schema";
 import { getDb } from "@/server/db";
 import { getToday } from "@/server/ledger";
 import { formatDate } from "@/domain/dates";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 // Every page reads the household's current data; nothing is prerendered at build time.
@@ -17,13 +18,25 @@ export const metadata: Metadata = {
   description: "One household's finances in one place. Read-only.",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f7f3ea" };
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f3ea" },
+    { media: "(prefers-color-scheme: dark)", color: "#141d30" },
+  ],
+};
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const db = await getDb();
   const [reviewCount, today] = await Promise.all([db.$count(annotations, eq(annotations.status, "needs_review")), getToday(db)]);
   return (
-    <html lang="en">
+    // data-theme is set on <html> by THEME_SCRIPT before React hydrates, so React is told not to compare it.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Blocking on purpose: it picks the theme before the first frame is painted. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         <SidebarProvider>
           <AppSidebar reviewCount={reviewCount} today={formatDate(today)} />
@@ -32,7 +45,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <SidebarTrigger aria-label="Open navigation" />
               <span className="font-serif text-lg text-navy">Finance view</span>
             </header>
-            <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-10">{children}</div>
+            {/* The dashboard gets more width on a wide screen, and less padding where it fits the screen. */}
+            <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-10 has-[[data-dashboard]]:max-w-[100rem] fit:has-[[data-dashboard]]:py-6">{children}</div>
           </SidebarInset>
         </SidebarProvider>
         <Toaster position="bottom-center" />

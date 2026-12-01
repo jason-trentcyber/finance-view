@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChartLine, Inbox, LayoutDashboard, ReceiptText, Repeat } from "lucide-react";
+import { ArrowLeftRight, ChartLine, Inbox, LayoutDashboard, Landmark, ReceiptText, Repeat } from "lucide-react";
+import { ThemeControl } from "@/components/theme-control";
 import {
   Sidebar,
   SidebarContent,
@@ -19,6 +20,8 @@ import {
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/accounts", label: "Accounts", icon: Landmark },
+  { href: "/cashflow", label: "Cashflow", icon: ArrowLeftRight },
   { href: "/transactions", label: "Transactions", icon: ReceiptText },
   { href: "/review", label: "Review queue", icon: Inbox },
   { href: "/recurring", label: "Recurring charges", icon: Repeat },
@@ -34,7 +37,7 @@ export function AppSidebar({ reviewCount, today }: { reviewCount: number; today:
         <Link href="/" className="font-serif text-2xl text-navy" onClick={() => setOpenMobile(false)}>
           Finance view
         </Link>
-        <p className="text-xs text-muted-foreground">Synthetic household · read-only</p>
+        <p className="text-sm text-muted-foreground">Synthetic household · read-only</p>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
@@ -51,7 +54,7 @@ export function AppSidebar({ reviewCount, today }: { reviewCount: number; today:
                       </Link>
                     </SidebarMenuButton>
                     {item.href === "/review" && reviewCount > 0 ? (
-                      <SidebarMenuBadge aria-label={`${reviewCount} waiting for review`}>{reviewCount}</SidebarMenuBadge>
+                      <SidebarMenuBadge className="text-sm" aria-label={`${reviewCount} waiting for review`}>{reviewCount}</SidebarMenuBadge>
                     ) : null}
                   </SidebarMenuItem>
                 );
@@ -60,7 +63,10 @@ export function AppSidebar({ reviewCount, today }: { reviewCount: number; today:
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="px-4 pb-4 text-xs text-muted-foreground">Household date {today}</SidebarFooter>
+      <SidebarFooter className="gap-3 px-4 pb-4 text-sm text-muted-foreground">
+        <ThemeControl />
+        <span>Household date {today}</span>
+      </SidebarFooter>
     </Sidebar>
   );
 }

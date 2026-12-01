@@ -6,10 +6,22 @@
 @import "@fontsource/dm-serif-display/400.css";
 
 /*
- * Light theme only: paper background, navy as the main colour, DM Serif Display
- * for headings and DM Sans for text. These are shadcn/ui's theme variables,
- * restyled; the components themselves are shadcn's.
+ * "fit": a laptop or desktop screen with room for the whole dashboard. There the
+ * dashboard fills the viewport and does not scroll; below it the page flows.
  */
+@custom-variant fit (@media (min-width: 80rem) and (min-height: 51.25rem));
+
+/*
+ * Two themes. Light: paper background, navy as the main colour. Dark: deep navy
+ * with warm off-white text, the same family. DM Serif Display for headings and
+ * DM Sans for text in both. These are shadcn/ui's theme variables, restyled; the
+ * components themselves are shadcn's.
+ *
+ * The theme is chosen before first paint by the script in src/lib/theme.ts,
+ * which sets data-theme="light" or "dark" on <html>. `dark:` utilities follow it.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
   color-scheme: light;
   --radius: 0.5rem;
@@ -56,6 +68,57 @@
   --sidebar-accent-foreground: var(--navy);
   --sidebar-border: #ddd5c4;
   --sidebar-ring: #4a6aa5;
+}
+
+/*
+ * Dark. No pure black or white. Text tokens clear WCAG AA (4.5:1) on every
+ * surface they sit on; the ring clears 3:1. The chart colours are the light
+ * theme's three hues stepped for the navy surface and validated as a set against
+ * it (lightness band, chroma, colour-blind and normal-vision separation, 3:1).
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #141d30;
+  --navy: #f3ecdc; /* the heading and emphasis ink */
+
+  --background: #141d30;
+  --foreground: #ede6d6;
+  --card: #19233a;
+  --card-foreground: var(--foreground);
+  --popover: #1c2742;
+  --popover-foreground: var(--foreground);
+  --primary: #e6dcc6;
+  --primary-foreground: #141d30;
+  --secondary: #24314d;
+  --secondary-foreground: var(--foreground);
+  --muted: #1d2840;
+  --muted-foreground: #a9b2c4;
+  --accent: #25334f;
+  --accent-foreground: #f3ecdc;
+  --destructive: #f08a80;
+  --border: #2d3a56;
+  --input: #42506e;
+  --ring: #8fb0ec;
+
+  --chart-1: #6b96e6;
+  --chart-2: #d97c38;
+  --chart-3: #21ab92;
+  --chart-4: #9887ef;
+  --chart-5: #e24d8b;
+
+  --status-warning: #f2c46d;
+  --status-warning-bg: #3a2c0f;
+  --status-good: #74d197;
+
+  --sidebar: #10182a;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: #e6dcc6;
+  --sidebar-primary-foreground: #141d30;
+  --sidebar-accent: #212d47;
+  --sidebar-accent-foreground: #f3ecdc;
+  --sidebar-border: #26324c;
+  --sidebar-ring: #8fb0ec;
 }
 
 @theme inline {
@@ -105,7 +168,16 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
+  }
+  /* A visible focus ring on anything without its own (links, summaries); shadcn components draw theirs. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* The canvas behind everything, so no frame shows the browser's default white. */
+  html {
+    background-color: var(--background);
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
