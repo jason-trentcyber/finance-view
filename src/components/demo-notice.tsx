@@ -23,7 +23,8 @@ export function DemoNotice({ idleHours }: { idleHours: number }) {
     <aside
       data-testid="demo-notice"
       aria-label="About this demo"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 bg-muted/60 px-4 py-2 text-xs text-muted-foreground md:px-8"
+      // On a screen where the dashboard fits one screen, the notice has a fixed height (--demo-notice, set in the layout) that the dashboard leaves room for.
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 bg-muted/60 px-4 py-2 text-sm text-muted-foreground md:px-8 fit:h-(--demo-notice) fit:flex-nowrap fit:overflow-hidden fit:py-0"
     >
       <p className="min-w-0 flex-1 basis-64">
         <strong className="font-medium text-foreground">Demo with a synthetic household.</strong> None of this is real data. Your changes are yours alone, nobody else sees them, and they

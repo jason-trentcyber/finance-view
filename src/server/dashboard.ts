@@ -21,6 +21,8 @@ export function selectedMonths(all: readonly string[], range: DashboardConfig["f
   return picked.length ? picked : [...all];
 }
 
+const SHORTLIST = 5;
+
 export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurring: RecurringWithDecision[]) {
   const all = dataMonths(ledger);
   const months = selectedMonths(all, config.filter.range);
@@ -46,6 +48,12 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
   const upcoming = [...active].filter((r) => r.nextExpected).sort((a, b) => (a.nextExpected! < b.nextExpected! ? -1 : 1));
   const monthlyEquivalent = active.reduce((s, r) => s + (r.cadence === "monthly" ? r.lastAmountCents : Math.round(r.lastAmountCents / 12)), 0);
 
+  // The dashboard's short list: the charges that changed price, then the ones due next, at most five, in date order.
+  const changed = upcoming.filter((r) => r.priceChange).slice(0, 2);
+  const shortlist = [...changed, ...upcoming.filter((r) => !changed.includes(r))]
+    .slice(0, SHORTLIST)
+    .sort((a, b) => (a.nextExpected! < b.nextExpected! ? -1 : 1));
+
   return {
     today: ledger.today,
     allMonths: all,
@@ -56,7 +64,7 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
     categories,
     investments,
     accountRows,
-    recurring: { active: active.length, upcoming: upcoming.slice(0, 5), monthlyEquivalent, priceChanges: active.filter((r) => r.priceChange).length },
+    recurring: { active: active.length, upcoming: shortlist, monthlyEquivalent, priceChanges: active.filter((r) => r.priceChange).length },
   };
 }
 

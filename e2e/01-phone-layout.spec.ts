@@ -5,6 +5,8 @@ import { SCREENSHOT_DIR, sidewaysScroll } from "./helpers";
 
 const PAGES = [
   { path: "/", name: "dashboard", ready: "widget-net-worth" },
+  { path: "/accounts", name: "accounts", ready: "accounts-list" },
+  { path: "/cashflow", name: "cashflow", ready: "categories-detail" },
   { path: "/transactions", name: "transactions", ready: "transaction-list" },
   { path: "/review", name: "review-queue", ready: "transaction-list" },
 ];
