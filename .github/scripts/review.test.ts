@@ -70,13 +70,25 @@ describe("review agent", () => {
     expect(fence("K", "K-abc").marker).not.toBe("K-abc");
   });
 
-  it("lists lockfiles and images by name only", () => {
+  it("lists lockfiles and images by name only, and names them in the report", async () => {
     const d = buildDiff([
       { filename: "package-lock.json", status: "modified", patch: "@@ huge" },
       { filename: "docs/a.png", status: "added" },
       { filename: "src/a.ts", status: "modified", patch: "+x" },
     ]);
-    expect(d).not.toContain("@@ huge");
-    expect(d).toContain("+x");
+    expect(d.text).not.toContain("@@ huge");
+    expect(d.text).toContain("+x");
+    expect(d).toMatchObject({ nameOnly: ["package-lock.json", "docs/a.png"], missing: [] });
+    const out = await review({ ...ctx, nameOnly: d.nameOnly }, stub([], "refuted"));
+    expect(out.report).toContain("content not reviewed: `package-lock.json`, `docs/a.png`");
+  });
+
+  it("fails closed when GitHub withholds a text file's content", async () => {
+    const d = buildDiff([{ filename: "src/huge.ts", status: "modified" }, { filename: "src/gone.ts", status: "removed" }]);
+    expect(d.missing).toEqual(["src/huge.ts"]);
+    const run = stub([], "refuted");
+    const out = await review({ ...ctx, unreviewable: "GitHub returned no content for src/huge.ts." }, run);
+    expect(out.passed).toBe(false);
+    expect(run.calls).toHaveLength(0);
   });
 });

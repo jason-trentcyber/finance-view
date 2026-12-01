@@ -43,6 +43,10 @@ export interface Context {
   title: string;
   body: string;
   diff: string;
+  /** Files the model did not see the content of; listed in the report. */
+  nameOnly?: string[];
+  /** Why the change cannot be reviewed at all, if it cannot. */
+  unreviewable?: string;
   rubric: string;
   adrs: { name: string; text: string }[];
 }
@@ -94,14 +98,32 @@ export interface PrFile {
   patch?: string;
 }
 
-export function buildDiff(files: readonly PrFile[]): string {
-  return files
+/** GitHub lists at most 3000 files for a pull request; a list that long may be missing some. */
+export const FILE_LIST_LIMIT = 3000;
+
+export interface Diff {
+  text: string;
+  /** Files shown by name only by design: lockfiles, generated snapshots, binaries. Listed in the report. */
+  nameOnly: string[];
+  /** Text files whose content GitHub would not return. The review cannot vouch for them, so it fails closed. */
+  missing: string[];
+}
+
+export function buildDiff(files: readonly PrFile[]): Diff {
+  const nameOnly: string[] = [];
+  const missing: string[] = [];
+  const text = files
     .map((f) => {
       const head = `### ${f.status}: ${f.previous_filename ? `${f.previous_filename} -> ` : ""}${f.filename}`;
-      if (NAME_ONLY.some((re) => re.test(f.filename))) return `${head}\n(patch not shown: generated or binary file)`;
-      return `${head}\n${f.patch ?? "(no patch: binary, or too large for the GitHub API to show)"}`;
+      if (NAME_ONLY.some((re) => re.test(f.filename))) {
+        nameOnly.push(f.filename);
+        return `${head}\n(patch not shown: generated or binary file)`;
+      }
+      if (f.patch === undefined && f.status !== "removed" && f.status !== "renamed") missing.push(f.filename);
+      return `${head}\n${f.patch ?? "(no patch from the GitHub API)"}`;
     })
     .join("\n\n");
+  return { text, nameOnly, missing };
 }
 
 /** Fence untrusted text with a marker it cannot contain, so it cannot close the fence early. */
@@ -186,8 +208,11 @@ export interface Outcome {
 }
 
 export async function review(ctx: Context, run: Runner, seed: Finding[] = []): Promise<Outcome> {
-  if (ctx.diff.length > MAX_DIFF_CHARS) {
-    const summary = `The diff is ${ctx.diff.length} characters, over the ${MAX_DIFF_CHARS} the review agent reads. Split the pull request.`;
+  const unreviewable =
+    ctx.unreviewable ??
+    (ctx.diff.length > MAX_DIFF_CHARS ? `The diff is ${ctx.diff.length} characters, over the ${MAX_DIFF_CHARS} the review agent reads.` : undefined);
+  if (unreviewable) {
+    const summary = `${unreviewable} Nothing was reviewed, so the check fails closed. Split the pull request.`;
     return { passed: false, summary, findings: [], report: `## Review agent: not reviewed\n\n${summary}\n` };
   }
   const first = (await run(SYSTEM, reviewPrompt(ctx), FINDINGS_SCHEMA)) as { findings?: unknown[]; summary?: string };
@@ -210,12 +235,12 @@ export async function review(ctx: Context, run: Runner, seed: Finding[] = []): P
 
   const confirmed = findings.filter((f) => f.blocking && f.verification?.verdict === "confirmed");
   const passed = confirmed.length === 0;
-  return { passed, summary: first.summary ?? "", findings, report: renderReport(passed, first.summary ?? "", findings) };
+  return { passed, summary: first.summary ?? "", findings, report: renderReport(passed, first.summary ?? "", findings, ctx.nameOnly ?? []) };
 }
 
 const cell = (s: string) => s.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 
-function renderReport(passed: boolean, summary: string, findings: Outcome["findings"]): string {
+function renderReport(passed: boolean, summary: string, findings: Outcome["findings"], nameOnly: string[]): string {
   const row = (f: Outcome["findings"][number]) => {
     const state = !f.blocking ? "suggestion" : f.verification?.verdict === "confirmed" ? "**blocking, confirmed**" : "blocking, refuted by the second pass";
     const why = f.verification ? `<br>Second pass: ${cell(f.verification.reasoning)}` : "";
@@ -228,6 +253,7 @@ function renderReport(passed: boolean, summary: string, findings: Outcome["findi
     "",
     findings.length ? ["| Rubric item | Result | File | Finding |", "|---|---|---|---|", ...findings.map(row)].join("\n") : "No findings.",
     "",
+    ...(nameOnly.length ? [`Seen by name only, content not reviewed: ${nameOnly.map((f) => `\`${cell(f)}\``).join(", ")}.`, ""] : []),
     `A blocking finding fails this check only after a second, separate pass confirms it. Rubric: \`docs/AI-GOVERNANCE.md\`. Model: ${MODEL}.`,
     "",
   ].join("\n");
@@ -285,7 +311,9 @@ async function ghJson<T>(p: string, token: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-async function prContext(repo: string, pr: number, token: string): Promise<Pick<Context, "title" | "body" | "diff">> {
+type PrInput = Pick<Context, "title" | "body" | "diff" | "nameOnly" | "unreviewable">;
+
+async function prContext(repo: string, pr: number, token: string): Promise<PrInput> {
   const meta = await ghJson<{ title: string; body: string | null }>(`repos/${repo}/pulls/${pr}`, token);
   const files: PrFile[] = [];
   for (let page = 1; ; page++) {
@@ -293,7 +321,14 @@ async function prContext(repo: string, pr: number, token: string): Promise<Pick<
     files.push(...batch);
     if (batch.length < 100) break;
   }
-  return { title: meta.title, body: meta.body ?? "", diff: buildDiff(files) };
+  const diff = buildDiff(files);
+  const unreviewable =
+    files.length >= FILE_LIST_LIMIT
+      ? `GitHub lists only the first ${FILE_LIST_LIMIT} changed files.`
+      : diff.missing.length
+        ? `GitHub returned no content for ${diff.missing.map((f) => `\`${f}\``).join(", ")}.`
+        : undefined;
+  return { title: meta.title, body: meta.body ?? "", diff: diff.text, nameOnly: diff.nameOnly, unreviewable };
 }
 
 function arg(name: string): string | undefined {
@@ -307,7 +342,7 @@ async function main() {
   const rubric = extractRubric(readFileSync(path.join(root, "docs/AI-GOVERNANCE.md"), "utf8"));
   const adrs = readAdrs(root);
 
-  let pr: Pick<Context, "title" | "body" | "diff">;
+  let pr: PrInput;
   const prNumber = arg("--pr");
   const diffFile = arg("--diff");
   if (prNumber) {

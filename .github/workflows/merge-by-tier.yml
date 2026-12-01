@@ -56,8 +56,10 @@ jobs:
             echo "Tier 1: checks had already passed; merged." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
+      # always(): if deciding the tier failed, auto-merge this workflow turned on earlier is still withdrawn.
       - name: Anything else waits for the maintainer
         if: >-
+          always() &&
           !(steps.tier.outputs.tier == '1' &&
           github.event.pull_request.draft == false &&
           github.event.pull_request.head.repo.full_name == github.repository)
@@ -73,4 +75,4 @@ jobs:
                 mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId } }' > /dev/null
             echo "Auto-merge withdrawn." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          echo "Tier $TIER: waits for the maintainer to merge." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Tier ${TIER:-unknown}: waits for the maintainer to merge." | tee -a "$GITHUB_STEP_SUMMARY"
