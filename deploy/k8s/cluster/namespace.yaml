@@ -1,0 +1,11 @@
+# The demo's own namespace. Pod Security "restricted" is enforced, so nothing
+# in it can run as root, escalate privileges or mount host paths.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: finance-view
+  labels:
+    app.kubernetes.io/part-of: finance-view
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted

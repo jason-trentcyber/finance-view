@@ -1,0 +1,11 @@
+# Applied once, and again after a change, by the maintainer (docs/deploy.md).
+# The deploy workflow's ServiceAccount cannot change any of these.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - quota.yaml
+  - networkpolicy.yaml
+  - service.yaml
+  - ingress.yaml
+  - deployer-rbac.yaml

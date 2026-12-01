@@ -9,8 +9,12 @@ export type RecurringWithDecision = RecurringSeries & { decision: "confirmed" | 
 
 export async function getRecurring(db: Db, ledger: Ledger): Promise<RecurringWithDecision[]> {
   const decisions = await db.select().from(recurringDecisions);
-  const byKey = new Map(decisions.map((d) => [d.seriesKey, d.decision]));
-  return detectRecurring(ledger.transactions, ledger.accounts, ledger.today).map((s) => ({ ...s, decision: byKey.get(s.key) ?? null }));
+  return withDecisions(ledger, new Map(decisions.map((d) => [d.seriesKey, d.decision])));
+}
+
+/** The recurring series found in a ledger, each with the decision recorded for it, if any. */
+export function withDecisions(ledger: Ledger, decisions: ReadonlyMap<string, "confirmed" | "dismissed" | null>): RecurringWithDecision[] {
+  return detectRecurring(ledger.transactions, ledger.accounts, ledger.today).map((s) => ({ ...s, decision: decisions.get(s.key) ?? null }));
 }
 
 export const decisionInput = z

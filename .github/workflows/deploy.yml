@@ -1,0 +1,132 @@
+name: Deploy demo
+
+# Runs after CI finishes on main, for the commit CI tested, and deploys the image
+# CI built and tested (ADR-0005). workflow_run always runs this file as it is on
+# main, never a pull request's copy, and only a push to main gets this far, so a
+# fork's pull request never reaches the secrets below.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# Deploys queue in order and never cancel each other.
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  deploy:
+    name: Deploy to finance.jtrent.dev
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Secrets live on this environment, which only main may use (docs/deploy.md).
+    environment:
+      name: demo
+      url: https://finance.jtrent.dev
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      IMAGE: ghcr.io/${{ github.repository }}
+      HEALTH_URL: https://finance.jtrent.dev/api/health
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Does this commit change what the demo serves?
+        id: changes
+        run: |
+          scripts/deploy/needs-deploy.sh "$SHA" "$HEALTH_URL" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Get the image CI tested
+        if: steps.changes.outputs.deploy == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Push it to ghcr.io and record its digest
+        if: steps.changes.outputs.deploy == 'true'
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          gunzip -c image.tar.gz | docker load
+          docker tag finance-view:ci "$IMAGE:sha-$SHA"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push "$IMAGE:sha-$SHA" | tee push.log
+          digest="$IMAGE@$(grep -oE 'digest: sha256:[0-9a-f]{64}' push.log | tail -1 | cut -d' ' -f2)"
+          case "$digest" in "$IMAGE@sha256:"?*) ;; *) echo "no digest in the push output"; exit 1 ;; esac
+          echo "ref=$digest" >> "$GITHUB_OUTPUT"
+          echo "pushed $digest"
+          docker logout ghcr.io
+
+      - name: Join the tailnet
+        if: steps.changes.outputs.deploy == 'true'
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Apply the deployment by digest and wait for it
+        if: steps.changes.outputs.deploy == 'true'
+        env:
+          KUBECONFIG_DATA: ${{ secrets.FINANCE_VIEW_KUBECONFIG }}
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          (umask 077; printf '%s' "$KUBECONFIG_DATA" | base64 -d > "$KUBECONFIG")
+          sed "s|image: IMAGE|image: $REF|" deploy/k8s/app/deployment.yaml > "$RUNNER_TEMP/deployment.yaml"
+          grep -q "image: $REF" "$RUNNER_TEMP/deployment.yaml"
+          kubectl apply -f "$RUNNER_TEMP/deployment.yaml"
+          if ! kubectl -n finance-view rollout status deployment/finance-view --timeout=180s; then
+            echo "::error::Rollout failed. The previous pod kept serving (maxUnavailable 0); rolling the Deployment back to it."
+            kubectl -n finance-view get pods -o wide || true
+            kubectl -n finance-view get events --sort-by=.lastTimestamp | tail -20 || true
+            # On the very first deploy there is no previous revision to return to.
+            kubectl -n finance-view rollout undo deployment/finance-view || echo "no previous revision to roll back to"
+            kubectl -n finance-view rollout status deployment/finance-view --timeout=120s || true
+            exit 1
+          fi
+
+      - name: Check the new version is serving at the public hostname
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          for i in $(seq 1 30); do
+            body="$(curl -fsS --max-time 10 -H 'cache-control: no-cache' "$HEALTH_URL" || true)"
+            echo "attempt $i: $body"
+            if printf '%s' "$body" | grep -q "\"version\":\"$SHA\""; then
+              echo "finance.jtrent.dev serves $SHA"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::finance.jtrent.dev is not serving $SHA after 5 minutes"
+          exit 1
+
+      - name: Skipped
+        if: steps.changes.outputs.deploy != 'true'
+        env:
+          REASON: ${{ steps.changes.outputs.reason }}
+        run: echo "Not deployed, $REASON"
+
+      - name: Remove the kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kubeconfig"

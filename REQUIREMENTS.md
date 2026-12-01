@@ -1,6 +1,6 @@
 # Requirements
 
-Status: scope settled 2026-11-30. No application code exists yet.
+Status: scope settled 2026-11-30. Milestone 1 merged; milestone 2 (public demo) built and awaiting its first deploy.
 
 ## 1. What this is
 
@@ -85,7 +85,7 @@ Each issue states what done looks like as a check that a plausible wrong result 
 |---|---|
 | Bank aggregator | Not chosen. The cheapest known option carries a small yearly fee, which needs approval, and its coverage of investment providers has to be confirmed against the private instance's institutions first. |
 | Identity gate vendor | Not chosen. A free tier that covers a household exists; confirm before deciding. |
-| Demo capacity on the existing cluster | The node was at 51% memory on 2026-11-30. The demo's requests have to fit in what is left. |
+| Demo capacity on the existing cluster | Settled by ADR-0005. Measured with the built image on 2026-12-01: 95 MiB idle, 167 MiB peak with 500 visitors, against a 256 Mi request and 512 Mi limit. |
 | Local and hosted model for transaction naming | Not chosen. Decided with the eval gate, on measured accuracy. |
 | PDF statement parsing | May need a second language runtime. Decided when the first real statement is parsed. |
-| Demo hostname | Not chosen. |
+| Demo hostname | `finance.jtrent.dev` (issue #11). |

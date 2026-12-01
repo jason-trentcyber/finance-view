@@ -4,9 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { categoryName } from "@/domain/categories";
 import { formatDate } from "@/domain/dates";
 import { money } from "@/lib/format";
-import { getDb } from "@/server/db";
-import { loadLedger } from "@/server/ledger";
-import { getRecurring, type RecurringWithDecision } from "@/server/recurring";
+import { getHousehold } from "@/server/household";
+import type { RecurringWithDecision } from "@/server/recurring";
 
 function Row({ r }: { r: RecurringWithDecision }) {
   const amounts = r.occurrences.map((o) => o.amountCents);
@@ -45,9 +44,9 @@ function Row({ r }: { r: RecurringWithDecision }) {
 }
 
 export default async function RecurringPage() {
-  const db = await getDb();
-  const ledger = await loadLedger(db);
-  const all = await getRecurring(db, ledger);
+  const household = await getHousehold();
+  const ledger = await household.ledger();
+  const all = await household.recurring(ledger);
   const active = all.filter((r) => r.status === "active" && r.decision !== "dismissed");
   const stopped = all.filter((r) => r.status === "stopped" && r.decision !== "dismissed");
   const dismissed = all.filter((r) => r.decision === "dismissed");

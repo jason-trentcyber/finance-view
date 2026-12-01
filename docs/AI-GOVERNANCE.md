@@ -13,7 +13,7 @@ The working method these rules sit inside is in `working-method.md`.
 | Review agent | A fresh-context review of every pull request | CI check, rubric below |
 | Eval gate | Model-dependent behaviour cannot regress unnoticed | `evals/`, CI check |
 | Governance | This document, enforced by settings, hooks and a branch ruleset | `.claude/settings.json`, `.github/` |
-| Ops loop | A read-only scheduled agent that files issues | Starts when something is deployed |
+| Ops loop | A read-only scheduled agent that files issues | Not started. The demo's health endpoint (`/api/health`) is what it will read once the demo is deployed |
 
 ## Who may do what
 
@@ -60,6 +60,11 @@ Rules an agent could break in a way that cannot be taken back are enforced outsi
 | Agents do not read `.env` files, SSH keys, cloud and cluster credentials, or the maintainer's documents | `permissions.deny` in `.claude/settings.json` | Committed. Verified 2026-11-30: a file read and a shell `cat` of a denied path were both refused. |
 | A test run or dependency cannot read those paths either | `sandbox` in `.claude/settings.json` | Committed. Verified on the maintainer's development machine 2026-11-30, after replacing Ubuntu's AppArmor profile for `bwrap`: a sandboxed command could not write outside the repository, read `~/.ssh`, reach the network or open the Docker socket, and could write inside the repository. Not yet verified in a cloud session. |
 | Agents do not discard uncommitted work, force-push, merge, approve, or apply infrastructure | `permissions.deny` in `.claude/settings.json` | Committed. Shell rules match a command as written, so these are a backstop, not the only control. |
+| Infrastructure is applied by the maintainer or by CI on merge, never by an agent | The demo's cluster-level manifests (`deploy/k8s/cluster/`) are applied by the maintainer (`docs/deploy.md`); `.github/workflows/deploy.yml` applies only the Deployment, after CI succeeds on `main` | Committed with milestone 2. No agent session holds cluster access. |
+| The deploy credential cannot reach the neighbouring application | A ServiceAccount whose Role allows only Deployments (and reading their rollout) in `finance-view`; kept in a GitHub environment only `main` may use; checked by `deploy/manifests.test.ts` | Committed with milestone 2. The maintainer creates it and checks its scope with `kubectl auth can-i` (`docs/deploy.md`). |
+| A public repository's workflow never runs a fork's code with secrets | CI uses no secrets; the deploy workflow runs only on `workflow_run` after a push to `main`; checked by `deploy/workflows.test.ts` | Committed with milestone 2. |
+| Third-party actions cannot change under a workflow | Every `uses:` pinned to a commit SHA; checked by `deploy/workflows.test.ts` | Committed with milestone 2. |
+| The demo cannot send data anywhere | NetworkPolicy allowing no egress except DNS; no model, bank or upload code in the image, checked by `scripts/check-container.sh` in CI | Committed with milestone 2; enforced once the maintainer applies it. |
 | No direct, forced or deleting pushes to `main`; every change arrives by pull request | Branch ruleset, source of truth `.github/rulesets/main.json`, no bypass actors | Applied 2026-11-30. Zero required approvals, because a single maintainer cannot approve their own pull request. Required status checks are added to it as each check is built. |
 | Label, `Model:` line and linked issue are present | `pr-lint` check | Not built. Milestone 1. |
 | Lint after each edit, the touched tests when a task completes, the full suite before a session ends | Hooks in `.claude/settings.json`; a failing hook exits with status 2 so the task is sent back | Not built. Lands with the first code, since there is nothing to check yet. |

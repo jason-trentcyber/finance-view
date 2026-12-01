@@ -1,0 +1,18 @@
+# A hard ceiling on what the namespace can take from the shared node (ADR-0005).
+# One pod requests 256Mi and is limited to 512Mi. During a rollout the new pod
+# starts before the old one stops, so the quota allows exactly two pods' worth
+# and no more. Pods without memory requests and limits are refused.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: finance-view
+  namespace: finance-view
+spec:
+  hard:
+    pods: "2"
+    requests.memory: 512Mi
+    limits.memory: 1Gi
+    requests.cpu: "1"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+    persistentvolumeclaims: "0"

@@ -1,0 +1,55 @@
+# The identity the deploy workflow uses (ADR-0005). It can create and update
+# Deployments in this namespace and watch their rollout, and nothing else:
+# no Secrets, no Services, no Ingresses (so no claiming a neighbour's
+# hostname), no NetworkPolicies, no RBAC, and nothing in any other namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployer
+  namespace: finance-view
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: finance-view
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: finance-view
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: finance-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: deployer
+---
+# A long-lived token for that ServiceAccount, which the maintainer turns into
+# the kubeconfig stored as a repository secret (docs/deploy.md). Rotate it by
+# deleting this Secret and applying it again.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: deployer-token
+  namespace: finance-view
+  annotations:
+    kubernetes.io/service-account.name: deployer
+type: kubernetes.io/service-account-token

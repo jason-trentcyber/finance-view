@@ -5,8 +5,7 @@ import { allocation, ASSET_CLASS_LABELS, latestHoldings, summarize, valuationPer
 import { isInvestmentAccount } from "@/domain/ledger";
 import { freshness } from "@/domain/staleness";
 import { money, percent } from "@/lib/format";
-import { getDb } from "@/server/db";
-import { loadLedger } from "@/server/ledger";
+import { getHousehold } from "@/server/household";
 
 /*
  * Deliberately no "return", "gain" or "performance" anywhere on this page
@@ -22,7 +21,7 @@ function periodLabel(p: ValuationPeriod): string {
 }
 
 export default async function InvestmentsPage() {
-  const ledger = await loadLedger(await getDb());
+  const ledger = await (await getHousehold()).ledger();
   const accounts = ledger.accounts.filter((a) => isInvestmentAccount(a.type));
   const holdings = latestHoldings(ledger.holdings.filter((h) => accounts.some((a) => a.id === h.accountId)));
   const alloc = allocation(holdings);

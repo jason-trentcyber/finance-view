@@ -1,6 +1,6 @@
 # ADR-0002: stack, interface foundation and hosting
 
-Status: decided 2026-11-30. Hosting mechanisms are open and are settled by spike before they are written down.
+Status: decided 2026-11-30. Hosting mechanisms are open and are settled by spike before they are written down. Demo hosting and demo capacity: settled by ADR-0005.
 
 ## Context
 

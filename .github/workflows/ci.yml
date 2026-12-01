@@ -10,8 +10,11 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request replaces its older run. On main every commit
+  # finishes, because the deploy workflow waits on each one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Third-party actions are pinned to a commit; the comment names the release.
 jobs:
   lint-test-build:
     name: Lint, test and build
@@ -35,8 +38,10 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://fv:fv@localhost:5432/fv_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -53,8 +58,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -65,8 +72,72 @@ jobs:
         run: npm run test:e2e
       - name: Screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: screenshots
           path: test-results/screenshots/
           retention-days: 14
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build the image
+        run: docker build --build-arg FV_VERSION=${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -t finance-view:ci .
+      - name: Image and container checks (non-root, read-only root, start time, health, contents)
+        run: NAME=fv PORT=3300 scripts/check-container.sh finance-view:ci ${{ github.sha }}
+      - name: Browser tests against the running container
+        run: npx playwright test --trace off
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3300
+          SCREENSHOT_DIR: test-results/screenshots-container
+      - name: Load test, 500 visitors, 512 MiB limit
+        run: npx tsx scripts/demo-load-test.ts --url http://127.0.0.1:3300 --visitors 500 --concurrency 20 --container fv
+      - name: Container log
+        if: always()
+        run: docker logs fv 2>&1 | tail -100
+      # Only a commit on main is deployed, and the deploy workflow pushes this exact image.
+      - name: Save the tested image for the deploy workflow
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save finance-view:ci | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  manifests:
+    name: Kubernetes manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install kubeconform (checksum verified)
+        run: |
+          curl -fsSL -o kubeconform.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tgz" | sha256sum -c -
+          tar xzf kubeconform.tgz kubeconform
+      - name: Render (offline, no cluster)
+        run: |
+          kubectl kustomize deploy/k8s/cluster > rendered-cluster.yaml
+          sed 's|image: IMAGE|image: ghcr.io/${{ github.repository }}@sha256:0000000000000000000000000000000000000000000000000000000000000000|' deploy/k8s/app/deployment.yaml > rendered-app.yaml
+          cat rendered-cluster.yaml rendered-app.yaml
+      - name: Schema check
+        run: ./kubeconform -strict -summary -output text rendered-cluster.yaml rendered-app.yaml
