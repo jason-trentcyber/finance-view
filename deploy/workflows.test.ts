@@ -47,3 +47,24 @@ describe("workflows", () => {
     expect(read("ci.yml")).not.toMatch(/secrets\./);
   });
 });
+
+// Issue #14: a pull request with a failing check cannot merge into main.
+describe("the main branch ruleset", () => {
+  const ruleset = JSON.parse(readFileSync(path.resolve(__dirname, "../.github/rulesets/main.json"), "utf8")) as {
+    rules: { type: string; parameters?: { strict_required_status_checks_policy?: boolean; required_status_checks?: { context: string; integration_id?: number }[] } }[];
+  };
+  const required = ruleset.rules.find((r) => r.type === "required_status_checks")?.parameters;
+  const jobNames = [...read("ci.yml").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]!.trim());
+
+  it("requires every CI job by its exact name, from GitHub Actions", () => {
+    expect(jobNames).toEqual(["Lint, test and build", "Browser checks", "Container image", "Kubernetes manifests"]);
+    expect(required?.required_status_checks?.map((c) => c.context)).toEqual(jobNames);
+    // 15368 is the GitHub Actions app, so a status from anywhere else cannot satisfy the rule.
+    for (const check of required!.required_status_checks!) expect(check.integration_id, check.context).toBe(15368);
+  });
+
+  it("requires a pull request to be tested against the current main before it merges", () => {
+    // #10 and #11 each passed alone and failed together; an up-to-date branch is tested together.
+    expect(required?.strict_required_status_checks_policy).toBe(true);
+  });
+});

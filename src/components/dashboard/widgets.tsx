@@ -1,7 +1,7 @@
 import { Amount, DetailLink, FreshnessNote, Section, Stat } from "@/components/bits";
 import { CashflowChart, NetWorthChart } from "@/components/charts";
 import { Badge } from "@/components/ui/badge";
-import { formatDate, formatMonth } from "@/domain/dates";
+import { formatDate, formatDayMonth, formatMonth } from "@/domain/dates";
 import { money } from "@/lib/format";
 import type { DashboardData } from "@/server/dashboard";
 import { CategoryBars } from "./detail";
@@ -81,13 +81,16 @@ export function RecurringWidget({ d }: { d: DashboardData }) {
       </p>
       <ul className="divide-y divide-border/60">
         {d.recurring.upcoming.map((r) => (
-          <li key={r.key} className="py-1.5" data-testid="recurring-shortlist-item">
+          <li key={r.key} className="py-1.5 fit:py-1" data-testid="recurring-shortlist-item">
             <div className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate">{r.name}</span>
               <Amount cents={r.lastAmountCents} className="shrink-0" />
             </div>
             <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-              <span>next {formatDate(r.nextExpected!)}</span>
+              {/* No year: the next charge is weeks away. A year here left the price-change badge 13 px from wrapping onto its own line at 1440 px (#14). */}
+              <span>
+                next <time dateTime={r.nextExpected!}>{formatDayMonth(r.nextExpected!)}</time>
+              </span>
               {r.priceChange ? (
                 <Badge variant="outline" className="border-status-warning/40 bg-status-warning-bg text-sm text-status-warning" data-testid="price-change">
                   price changed {money(r.priceChange.fromCents)} → {money(r.priceChange.toCents)}

@@ -21,6 +21,8 @@ const RENDER: Record<WidgetId, (props: { d: DashboardData }) => React.ReactNode>
  * On a screen with room for it (the `fit` variant: 1280 px wide and 820 px tall
  * or more) the grid fills the viewport and does not scroll. The columns follow
  * the number of visible widgets, so hiding some gives the rest more room.
+ * The fit has to hold with the demo notice showing and with 8 px less height
+ * than the screen, so a difference in font rendering cannot tip it over (#14).
  */
 const FIT_COLUMNS = ["fit:grid-cols-1", "fit:grid-cols-1", "fit:grid-cols-2", "fit:grid-cols-3", "fit:grid-cols-2", "fit:grid-cols-3", "fit:grid-cols-3"] as const;
 
@@ -30,8 +32,8 @@ export default async function DashboardPage() {
   const reviewCount = ledger.transactions.filter((t) => t.status === "needs_review").length;
 
   return (
-    <div className="fit:flex fit:h-[calc(100dvh-3rem-var(--demo-notice,0rem))] fit:flex-col" data-dashboard>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3 md:mb-8 fit:mb-4">
+    <div className="fit:flex fit:h-[calc(100dvh-2rem-var(--demo-notice,0rem))] fit:flex-col" data-dashboard>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3 md:mb-8 fit:mb-3">
         <h1 className="text-3xl md:text-4xl fit:text-3xl">Your household</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
           <Link href="/review" className="inline-flex items-center gap-1.5 text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground" data-testid="review-count">

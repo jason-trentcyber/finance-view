@@ -46,8 +46,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <SidebarTrigger aria-label="Open navigation" />
               <span className="font-serif text-lg text-navy">Finance view</span>
             </header>
-            {/* The dashboard gets more width on a wide screen, and less padding where it fits the screen. */}
-            <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-10 has-[[data-dashboard]]:max-w-[100rem] fit:has-[[data-dashboard]]:py-6">{children}</div>
+            {/* The dashboard gets more width on a wide screen, and less padding where it fits the screen: 1 rem above and below, which src/app/page.tsx subtracts. */}
+            <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-10 has-[[data-dashboard]]:max-w-[100rem] fit:has-[[data-dashboard]]:py-4">{children}</div>
           </SidebarInset>
         </SidebarProvider>
         <Toaster position="bottom-center" />
