@@ -30,7 +30,7 @@ export default async function DashboardPage() {
   const reviewCount = ledger.transactions.filter((t) => t.status === "needs_review").length;
 
   return (
-    <div className="fit:flex fit:h-[calc(100dvh-3rem-var(--demo-notice,0rem))] fit:flex-col" data-dashboard>
+    <div className="fit:flex fit:h-[calc(100dvh-3rem)] fit:flex-col" data-dashboard>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3 md:mb-8 fit:mb-4">
         <h1 className="text-3xl md:text-4xl fit:text-3xl">Your household</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">

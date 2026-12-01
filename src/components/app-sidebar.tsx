@@ -28,7 +28,8 @@ const NAV = [
   { href: "/investments", label: "Investments", icon: ChartLine },
 ] as const;
 
-export function AppSidebar({ reviewCount, today }: { reviewCount: number; today: string }) {
+/** `notice` is the demo notice (ADR-0005), shown here on screens wide enough for the sidebar. */
+export function AppSidebar({ reviewCount, today, notice }: { reviewCount: number; today: string; notice?: React.ReactNode }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   return (
@@ -64,6 +65,7 @@ export function AppSidebar({ reviewCount, today }: { reviewCount: number; today:
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="gap-3 px-4 pb-4 text-sm text-muted-foreground">
+        {notice}
         <ThemeControl />
         <span>Household date {today}</span>
       </SidebarFooter>

@@ -8,8 +8,12 @@ import { Button } from "@/components/ui/button";
 
 export const FEEDBACK_URL = "https://github.com/jason-trentcyber/finance-view/issues/new";
 
-/** Shown on every page of the public demo (ADR-0005). */
-export function DemoNotice({ idleHours }: { idleHours: number }) {
+/**
+ * Shown on every page of the public demo (ADR-0005): as a bar above the page
+ * on a phone, and in the sidebar where there is one, so it takes no height
+ * from the dashboard, which fits one screen.
+ */
+export function DemoNotice({ idleHours, placement }: { idleHours: number; placement: "bar" | "panel" }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const startOver = () =>
@@ -23,10 +27,13 @@ export function DemoNotice({ idleHours }: { idleHours: number }) {
     <aside
       data-testid="demo-notice"
       aria-label="About this demo"
-      // On a screen where the dashboard fits one screen, the notice has a fixed height (--demo-notice, set in the layout) that the dashboard leaves room for.
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 bg-muted/60 px-4 py-2 text-sm text-muted-foreground md:px-8 fit:h-(--demo-notice) fit:flex-nowrap fit:overflow-hidden fit:py-0"
+      className={
+        placement === "bar"
+          ? "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 bg-muted/60 px-4 py-2 text-sm text-muted-foreground md:hidden"
+          : "hidden flex-col gap-2 rounded-md border border-border/60 bg-muted/60 p-3 text-sm text-muted-foreground md:flex"
+      }
     >
-      <p className="min-w-0 flex-1 basis-64">
+      <p className={placement === "bar" ? "min-w-0 flex-1 basis-64" : undefined}>
         <strong className="font-medium text-foreground">Demo with a synthetic household.</strong> None of this is real data. Your changes are yours alone, nobody else sees them, and they
         are deleted after {idleHours} hours without a visit.
       </p>

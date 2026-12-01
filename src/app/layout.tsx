@@ -30,6 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const household = await getHousehold();
   const [reviewCount, today] = await Promise.all([household.reviewCount(), household.today()]);
   const demo = isDemo();
+  const idleHours = Number(process.env.FV_DEMO_IDLE_HOURS) || 24;
   return (
     // data-theme is set on <html> by THEME_SCRIPT before React hydrates, so React is told not to compare it.
     <html lang="en" suppressHydrationWarning>
@@ -39,9 +40,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <SidebarProvider>
-          <AppSidebar reviewCount={reviewCount} today={formatDate(today)} />
-          <SidebarInset className="min-w-0 bg-background" style={demo ? ({ "--demo-notice": "3.5rem" } as React.CSSProperties) : undefined}>
-            {demo ? <DemoNotice idleHours={Number(process.env.FV_DEMO_IDLE_HOURS) || 24} /> : null}
+          <AppSidebar reviewCount={reviewCount} today={formatDate(today)} notice={demo ? <DemoNotice placement="panel" idleHours={idleHours} /> : null} />
+          <SidebarInset className="min-w-0 bg-background">
+            {demo ? <DemoNotice placement="bar" idleHours={idleHours} /> : null}
             <header className="flex h-12 items-center gap-2 border-b px-4 md:hidden">
               <SidebarTrigger aria-label="Open navigation" />
               <span className="font-serif text-lg text-navy">Finance view</span>

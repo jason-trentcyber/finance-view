@@ -129,7 +129,7 @@ test("check 2: Start over resets one visitor at once, leaves the other alone, an
 
   await a.page.goto("/review");
   await expect(a.page.getByTestId("transaction")).toHaveCount(4);
-  await a.page.getByTestId("start-over").click();
+  await a.page.getByTestId("demo-notice").filter({ visible: true }).getByTestId("start-over").click();
   await expect(a.page.getByTestId("transaction")).toHaveCount(5);
   expect(await nameOf(a.page, "SQ *MRKT STALL 7")).toContain("Unnamed");
   await expect(a.page.getByTestId("recent-corrections")).toContainText("None yet.");
@@ -146,7 +146,9 @@ test("check 2: Start over resets one visitor at once, leaves the other alone, an
 test("checks 4 and 5: every page says the data is synthetic and the changes temporary, links to feedback, and offers no upload or long free text", async ({ page }) => {
   for (const path of PAGES) {
     await page.goto(path);
-    const notice = page.getByTestId("demo-notice");
+    // One notice is shown: a bar on a phone, a panel in the sidebar on a wider screen.
+    const notice = page.getByTestId("demo-notice").filter({ visible: true });
+    await expect(notice, path).toHaveCount(1);
     await expect(notice, path).toContainText("synthetic household");
     await expect(notice, path).toContainText("None of this is real data");
     await expect(notice, path).toContainText("Your changes are yours alone");
@@ -168,4 +170,21 @@ test("checks 4 and 5: every page says the data is synthetic and the changes temp
     expect(f.max, f.name).toBeGreaterThan(0);
     expect(f.max, f.name).toBeLessThanOrEqual(100);
   }
+});
+
+test.describe("at a 390 px phone viewport", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("check 5: the notice is a bar above the page, with feedback and Start over", async ({ page }) => {
+    for (const path of PAGES) {
+      await page.goto(path);
+      const notice = page.getByTestId("demo-notice").filter({ visible: true });
+      await expect(notice, path).toHaveCount(1);
+      await expect(notice, path).toContainText("synthetic household");
+      await expect(notice, path).toContainText("deleted after 24 hours");
+      await expect(notice.getByTestId("feedback-link"), path).toBeVisible();
+      await expect(notice.getByTestId("start-over"), path).toBeVisible();
+      expect((await notice.boundingBox())!.y, path).toBe(0);
+    }
+  });
 });
