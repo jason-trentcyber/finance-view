@@ -12,7 +12,7 @@ describe("workflows", () => {
   it("check 11: every action in every workflow is pinned to a full commit SHA", () => {
     expect(files.length).toBeGreaterThanOrEqual(2);
     for (const f of files) {
-      for (const [, ref] of read(f).matchAll(/uses:\s*(\S+)/g)) {
+      for (const [, ref] of read(f).matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)) {
         expect(ref, `${f}: ${ref}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
       }
     }
@@ -46,6 +46,25 @@ describe("workflows", () => {
   it("CI never hands secrets to pull requests: it uses none", () => {
     expect(read("ci.yml")).not.toMatch(/secrets\./);
   });
+
+  // Issue #2: the review agent holds a secret and merge-by-tier holds write access. Both run main's copy of
+  // themselves (pull_request_target) and must never check out, build or run the pull request's code.
+  describe("workflows that run with secrets or write access on a pull request", () => {
+    const privileged = files.filter((f) => /^\s+pull_request_target:/m.test(read(f)));
+    it("are exactly the review agent and merge-by-tier", () => {
+      expect(privileged.sort()).toEqual(["merge-by-tier.yml", "review.yml"]);
+    });
+    it.each(privileged)("%s never checks out the pull request and never interpolates its text into a script", (f) => {
+      const text = read(f);
+      expect(text).not.toMatch(/ref:/);
+      expect(text).not.toMatch(/github\.event\.pull_request\.(title|body|head\.ref|head\.label)/);
+      expect(text).not.toMatch(/npm (ci|install)(?! --global)|npm run|npx /);
+      expect(text).toMatch(/\npermissions: \{\}\n/);
+    });
+    it("only workflows on pull_request_target or main use secrets", () => {
+      for (const f of files.filter((f) => !privileged.includes(f) && f !== "deploy.yml")) expect(read(f), f).not.toMatch(/secrets\./);
+    });
+  });
 });
 
 // Issue #14: a pull request with a failing check cannot merge into main.
@@ -56,9 +75,12 @@ describe("the main branch ruleset", () => {
   const required = ruleset.rules.find((r) => r.type === "required_status_checks")?.parameters;
   const jobNames = [...read("ci.yml").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]!.trim());
 
-  it("requires every CI job by its exact name, from GitHub Actions", () => {
-    expect(jobNames).toEqual(["Lint, test and build", "Browser checks", "Container image", "Kubernetes manifests"]);
-    expect(required?.required_status_checks?.map((c) => c.context)).toEqual(jobNames);
+  it("requires every CI job by its exact name, plus PR lint and the review agent, from GitHub Actions", () => {
+    expect(jobNames).toEqual(["Lint, test and build", "Browser checks", "Container image", "Kubernetes manifests", "Secret scan"]);
+    // Issue #2: "PR lint" is the job in pr-lint.yml; "Review agent" is the commit status review.yml sets.
+    expect(read("pr-lint.yml")).toMatch(/^ {4}name: PR lint$/m);
+    expect(read("review.yml")).toContain('context="Review agent"');
+    expect(required?.required_status_checks?.map((c) => c.context)).toEqual([...jobNames, "PR lint", "Review agent"]);
     // 15368 is the GitHub Actions app, so a status from anywhere else cannot satisfy the rule.
     for (const check of required!.required_status_checks!) expect(check.integration_id, check.context).toBe(15368);
   });

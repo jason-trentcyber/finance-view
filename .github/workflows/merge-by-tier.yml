@@ -1,0 +1,76 @@
+name: Merge by tier
+
+# Tier 1 (documentation and copy) merges itself once the required checks pass. Tiers 2 and 3 wait
+# for the maintainer (docs/AI-GOVERNANCE.md, "Merging by risk"). The tier comes from the changed
+# paths (.github/scripts/tier.ts), never from the author.
+#
+# pull_request_target runs main's copy of this file and of tier.ts, so a pull request cannot change
+# its own tier. The pull request's code is never checked out: its file list is read from the API.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: merge-by-tier-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tier:
+    name: Merge tier
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      NODE_ID: ${{ github.event.pull_request.node_id }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Decide the tier from the changed paths
+        id: tier
+        run: node .github/scripts/tier.ts "$PR"
+
+      # Only from a branch of this repository: a stranger's fork does not merge without a person.
+      - name: Tier 1, merge once the required checks pass
+        if: >-
+          steps.tier.outputs.tier == '1' &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          if gh api graphql -f id="$NODE_ID" -f query='
+              mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) { clientMutationId } }' > /dev/null; then
+            echo "Tier 1: auto-merge enabled. It merges when the required checks pass." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # Auto-merge is refused when the checks have already passed. The ruleset still requires them for a direct merge.
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" > /dev/null
+            echo "Tier 1: checks had already passed; merged." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Anything else waits for the maintainer
+        if: >-
+          !(steps.tier.outputs.tier == '1' &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          TIER: ${{ steps.tier.outputs.tier }}
+        run: |
+          # A later push can raise the tier. Withdraw auto-merge this workflow turned on; leave the maintainer's alone.
+          by=$(gh api graphql -f id="$NODE_ID" -f query='
+              query($id: ID!) { node(id: $id) { ... on PullRequest { autoMergeRequest { enabledBy { login } } } } }' \
+            --jq '.data.node.autoMergeRequest.enabledBy.login // empty')
+          if [ "$by" = "github-actions" ]; then
+            gh api graphql -f id="$NODE_ID" -f query='
+                mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId } }' > /dev/null
+            echo "Auto-merge withdrawn." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Tier $TIER: waits for the maintainer to merge." | tee -a "$GITHUB_STEP_SUMMARY"

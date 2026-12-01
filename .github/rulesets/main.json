@@ -33,7 +33,10 @@
           { "context": "Lint, test and build", "integration_id": 15368 },
           { "context": "Browser checks", "integration_id": 15368 },
           { "context": "Container image", "integration_id": 15368 },
-          { "context": "Kubernetes manifests", "integration_id": 15368 }
+          { "context": "Kubernetes manifests", "integration_id": 15368 },
+          { "context": "Secret scan", "integration_id": 15368 },
+          { "context": "PR lint", "integration_id": 15368 },
+          { "context": "Review agent", "integration_id": 15368 }
         ]
       }
     }

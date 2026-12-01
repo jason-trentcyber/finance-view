@@ -141,3 +141,31 @@ jobs:
           cat rendered-cluster.yaml rendered-app.yaml
       - name: Schema check
         run: ./kubeconform -strict -summary -output text rendered-cluster.yaml rendered-app.yaml
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: v8.30.1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Built from the tagged module; `go install` checks it against the Go checksum database.
+      - name: Install gitleaks
+        run: GOBIN="$RUNNER_TEMP/bin" go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
+      # Blocking: what this change would put on main (squash merges only, so its intermediate commits never land).
+      - name: Scan the files this change would merge
+        run: '"$RUNNER_TEMP/bin/gitleaks" dir . --redact --no-banner --verbose'
+      # A secret in any pushed commit is already public, merged or not. Rotate it first (docs/AI-GOVERNANCE.md).
+      - name: Scan every commit in the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! "$RUNNER_TEMP/bin/gitleaks" git --log-opts="$BASE..$HEAD" --redact --no-banner --verbose; then
+            echo "::warning title=Secret in an earlier commit::A commit in this pull request contains a secret. It is public now: rotate it, whether or not the final tree still has it."
+          fi
