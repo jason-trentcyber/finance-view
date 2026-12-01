@@ -79,3 +79,8 @@ export function formatMonth(key: string): string {
 export function formatDate(d: IsoDate): string {
   return new Date(toUtc(d)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
+
+/** Month and day only, "Dec 14": for a date weeks away, where the year is clear from today. */
+export function formatDayMonth(d: IsoDate): string {
+  return new Date(toUtc(d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}

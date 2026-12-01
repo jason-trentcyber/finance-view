@@ -57,3 +57,24 @@ export async function smallText(page: Page, min = 14): Promise<string[]> {
     return found;
   }, min);
 }
+
+/**
+ * Every dashboard widget whose content reaches past the bottom of its own grid
+ * cell, by how many px. A widget can overflow its cell without the page
+ * scrolling, until a font renders a little larger (#14). An empty list means none does.
+ */
+export async function widgetOverflow(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    for (const cell of Array.from(document.querySelectorAll<HTMLElement>("[data-widget]"))) {
+      const bottom = cell.getBoundingClientRect().bottom;
+      let lowest = bottom;
+      for (const el of Array.from(cell.querySelectorAll("*"))) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) lowest = Math.max(lowest, r.bottom);
+      }
+      if (lowest - bottom > 0.5) found.push(`${cell.dataset.widget}: ${Math.round((lowest - bottom) * 10) / 10}px past its cell`);
+    }
+    return found;
+  });
+}

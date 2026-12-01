@@ -23,6 +23,19 @@
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["squash"]
       }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          { "context": "Lint, test and build", "integration_id": 15368 },
+          { "context": "Browser checks", "integration_id": 15368 },
+          { "context": "Container image", "integration_id": 15368 },
+          { "context": "Kubernetes manifests", "integration_id": 15368 }
+        ]
+      }
     }
   ]
 }

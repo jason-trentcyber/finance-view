@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SCREENSHOT_DIR, sidewaysScroll, smallText, verticalOverflow } from "./helpers";
+import { SCREENSHOT_DIR, sidewaysScroll, smallText, verticalOverflow, widgetOverflow } from "./helpers";
 
 // Issue #10: the main dashboard fits on one screen.
 
@@ -28,6 +28,19 @@ function answers(page: Page) {
   };
 }
 
+/** Check 2: every answer on the dashboard is fully in the viewport, with the page not scrolled. */
+async function everyAnswerInViewport(page: Page) {
+  await expect(page.getByTestId("review-count")).toHaveText("5 waiting for review");
+  await expect(page.getByTestId("widget-accounts").getByTestId("stale-badge")).toHaveCount(3);
+  await expect(page.getByTestId("widget-spending").getByTestId("category-row")).toHaveCount(5);
+  for (const [name, locator] of Object.entries(answers(page))) {
+    const all = await locator.all();
+    expect(all.length, name).toBeGreaterThan(0);
+    for (const el of all) await expect(el, name).toBeInViewport({ ratio: 1 });
+  }
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+}
+
 async function dashboard(page: Page) {
   await page.goto("/");
   await expect(page.getByTestId("widget-net-worth").locator(".recharts-surface")).toBeVisible();
@@ -42,6 +55,7 @@ for (const size of SIZES) {
       await dashboard(page);
       expect(await verticalOverflow(page)).toBe(0);
       expect(await sidewaysScroll(page)).toEqual([]);
+      expect(await widgetOverflow(page)).toEqual([]);
       await page.screenshot({ path: `${SCREENSHOT_DIR}/dashboard-${size.width}x${size.height}.png` });
     });
 
@@ -55,17 +69,23 @@ for (const size of SIZES) {
       expect(await verticalOverflow(page)).toBeGreaterThan(0);
     });
 
+    test("check 1 catches a widget that overflows its cell before the page scrolls", async ({ page }) => {
+      await dashboard(page);
+      // 4 px more than the widget has spare: past its cell, but not yet past the page.
+      await page.evaluate(() => {
+        const cell = document.querySelector<HTMLElement>('[data-widget="recurring"]')!;
+        const list = cell.querySelector("ul")!;
+        const li = document.createElement("li");
+        li.style.height = `${cell.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + 4}px`;
+        list.appendChild(li);
+      });
+      expect(await widgetOverflow(page)).toEqual([expect.stringMatching(/^recurring: [\d.]+px past its cell$/)]);
+      expect(await verticalOverflow(page), "check 1's page scroll alone would not notice").toBe(0);
+    });
+
     test("check 2: every answer is in the viewport without scrolling", async ({ page }) => {
       await dashboard(page);
-      await expect(page.getByTestId("review-count")).toHaveText("5 waiting for review");
-      await expect(page.getByTestId("widget-accounts").getByTestId("stale-badge")).toHaveCount(3);
-      await expect(page.getByTestId("widget-spending").getByTestId("category-row")).toHaveCount(5);
-      for (const [name, locator] of Object.entries(answers(page))) {
-        const all = await locator.all();
-        expect(all.length, name).toBeGreaterThan(0);
-        for (const el of all) await expect(el, name).toBeInViewport({ ratio: 1 });
-      }
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await everyAnswerInViewport(page);
     });
 
     test("check 3: no text under 14 px and every chart big enough to read its axis", async ({ page }) => {
@@ -85,6 +105,23 @@ for (const size of SIZES) {
           }
         }
       }
+    });
+  });
+}
+
+// Issue #14: the fit has slack. With 8 px less height than each screen it still holds,
+// so a font that renders a little taller on another machine cannot tip it into scrolling.
+for (const size of SIZES) {
+  const tighter = { width: size.width, height: size.height - 8 };
+  test.describe(`with 8 px to spare at ${size.width} x ${size.height}`, () => {
+    test.use({ viewport: tighter, deviceScaleFactor: 1 });
+
+    test(`checks 1 and 2 still pass at ${tighter.width} x ${tighter.height}`, async ({ page }) => {
+      await dashboard(page);
+      expect(await verticalOverflow(page)).toBe(0);
+      expect(await sidewaysScroll(page)).toEqual([]);
+      expect(await widgetOverflow(page)).toEqual([]);
+      await everyAnswerInViewport(page);
     });
   });
 }
