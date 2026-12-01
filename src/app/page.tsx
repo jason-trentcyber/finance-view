@@ -4,10 +4,7 @@ import { AccountsWidget, CashflowWidget, InvestmentsWidget, NetWorthWidget, Recu
 import type { WidgetId } from "@/config/dashboard";
 import { formatMonth } from "@/domain/dates";
 import { buildDashboard, type DashboardData } from "@/server/dashboard";
-import { getDb } from "@/server/db";
-import { loadLedger } from "@/server/ledger";
-import { getRecurring } from "@/server/recurring";
-import { getDashboardConfig } from "@/server/settings";
+import { getHousehold } from "@/server/household";
 
 const RENDER: Record<WidgetId, (props: { d: DashboardData }) => React.ReactNode> = {
   "net-worth": NetWorthWidget,
@@ -19,9 +16,9 @@ const RENDER: Record<WidgetId, (props: { d: DashboardData }) => React.ReactNode>
 };
 
 export default async function DashboardPage() {
-  const db = await getDb();
-  const [ledger, config] = await Promise.all([loadLedger(db), getDashboardConfig(db)]);
-  const d = buildDashboard(ledger, config, await getRecurring(db, ledger));
+  const household = await getHousehold();
+  const [ledger, config] = await Promise.all([household.ledger(), household.config()]);
+  const d = buildDashboard(ledger, config, await household.recurring(ledger));
   const visible = config.widgets.filter((w) => w.visible);
   const filtered = config.filter.accountIds !== null;
 

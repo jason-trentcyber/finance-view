@@ -1,10 +1,9 @@
 import { PageHeader } from "@/components/bits";
 import { TransactionList } from "@/components/transactions/transaction-list";
-import { getDb } from "@/server/db";
-import { loadLedger } from "@/server/ledger";
+import { getHousehold } from "@/server/household";
 
 export default async function ReviewPage() {
-  const ledger = await loadLedger(await getDb());
+  const ledger = await (await getHousehold()).ledger();
   const queue = ledger.transactions.filter((t) => t.status === "needs_review").reverse();
   return (
     <>

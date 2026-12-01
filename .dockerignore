@@ -1,0 +1,16 @@
+# Only what the build needs. Never local databases, env files or test output.
+.git
+.github
+.claude
+node_modules
+.next
+.pglite*
+.env
+.env.*
+test-results
+playwright-report
+coverage
+deploy
+docs
+*.md
+!README.md

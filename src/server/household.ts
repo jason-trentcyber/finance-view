@@ -1,0 +1,48 @@
+import "server-only";
+import { eq } from "drizzle-orm";
+import { annotations } from "@/db/schema";
+import type { DashboardConfig } from "@/config/dashboard";
+import type { IsoDate } from "@/domain/dates";
+import { visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
+import { listCorrections } from "./corrections";
+import { getDb } from "./db";
+import { currentVisitor, demoBase, isDemo } from "./demo";
+import { getToday, loadLedger, type Ledger } from "./ledger";
+import { getRecurring, type RecurringWithDecision } from "./recurring";
+import { getDashboardConfig } from "./settings";
+
+type CorrectionRow = Awaited<ReturnType<typeof listCorrections>>[number];
+
+/** Everything a page reads: the household's data, or in the demo, the current visitor's view of it. */
+export interface Household {
+  ledger(): Promise<Ledger>;
+  config(): Promise<DashboardConfig>;
+  recurring(ledger: Ledger): Promise<RecurringWithDecision[]>;
+  corrections(limit: number): Promise<Pick<CorrectionRow, "id" | "summary" | "undoneAt">[]>;
+  reviewCount(): Promise<number>;
+  today(): Promise<IsoDate>;
+}
+
+export async function getHousehold(): Promise<Household> {
+  if (isDemo()) {
+    const [base, visitor] = await Promise.all([demoBase(), currentVisitor()]);
+    const ledger = () => visitorLedger(base, visitor);
+    return {
+      ledger: async () => ledger(),
+      config: async () => visitorConfig(base, visitor),
+      recurring: async (l) => visitorRecurring(base, visitor, l),
+      corrections: async (limit) => visitorCorrections(visitor, limit),
+      reviewCount: async () => ledger().transactions.filter((t) => t.status === "needs_review").length,
+      today: async () => base.ledger.today,
+    };
+  }
+  const db = await getDb();
+  return {
+    ledger: () => loadLedger(db),
+    config: () => getDashboardConfig(db),
+    recurring: (l) => getRecurring(db, l),
+    corrections: (limit) => listCorrections(db, limit),
+    reviewCount: () => db.$count(annotations, eq(annotations.status, "needs_review")),
+    today: () => getToday(db),
+  };
+}

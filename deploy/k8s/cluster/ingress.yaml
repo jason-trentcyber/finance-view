@@ -1,0 +1,33 @@
+# finance.jtrent.dev, with a Let's Encrypt certificate from the cluster's
+# existing ClusterIssuer and a per-client rate limit: 10 requests a second,
+# bursts of 50, 30 open connections. Behind Cloudflare's proxy the controller
+# sees Cloudflare's addresses as clients unless ingress-nginx is configured to
+# trust CF-Connecting-IP, which is a controller-wide setting; see docs/deploy.md.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finance-view
+  namespace: finance-view
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
+    nginx.ingress.kubernetes.io/limit-connections: "30"
+    nginx.ingress.kubernetes.io/proxy-body-size: 16k
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [finance.jtrent.dev]
+      secretName: finance-view-tls
+  rules:
+    - host: finance.jtrent.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: finance-view
+                port:
+                  name: http

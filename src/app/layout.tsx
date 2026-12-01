@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { eq } from "drizzle-orm";
 import { AppSidebar } from "@/components/app-sidebar";
+import { DemoNotice } from "@/components/demo-notice";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
-import { annotations } from "@/db/schema";
-import { getDb } from "@/server/db";
-import { getToday } from "@/server/ledger";
+import { isDemo } from "@/server/demo";
+import { getHousehold } from "@/server/household";
 import { formatDate } from "@/domain/dates";
 import "./globals.css";
 
@@ -20,14 +19,16 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f7f3ea" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const db = await getDb();
-  const [reviewCount, today] = await Promise.all([db.$count(annotations, eq(annotations.status, "needs_review")), getToday(db)]);
+  const household = await getHousehold();
+  const [reviewCount, today] = await Promise.all([household.reviewCount(), household.today()]);
+  const demo = isDemo();
   return (
     <html lang="en">
       <body>
         <SidebarProvider>
           <AppSidebar reviewCount={reviewCount} today={formatDate(today)} />
           <SidebarInset className="min-w-0 bg-background">
+            {demo ? <DemoNotice idleHours={Number(process.env.FV_DEMO_IDLE_HOURS) || 24} /> : null}
             <header className="flex h-12 items-center gap-2 border-b px-4 md:hidden">
               <SidebarTrigger aria-label="Open navigation" />
               <span className="font-serif text-lg text-navy">Finance view</span>

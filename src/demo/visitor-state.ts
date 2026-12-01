@@ -1,0 +1,325 @@
+import { asc } from "drizzle-orm";
+import type { Db } from "@/db/client";
+import { DatabaseSafetyError, isMarkedSynthetic } from "@/db/safety";
+import { annotations, recurringDecisions, rules } from "@/db/schema";
+import { dashboardConfigSchema, normalizeConfig, type DashboardConfig } from "@/config/dashboard";
+import type { LedgerTransaction } from "@/domain/ledger";
+import type { NamingProvider } from "@/naming/provider";
+import { findRule, ruleMatches, type RuleLike } from "@/naming/rules";
+import { correctionInput, CorrectionError, type CorrectionInput } from "@/server/corrections";
+import { loadLedger, type Ledger } from "@/server/ledger";
+import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
+import { getDashboardConfig } from "@/server/settings";
+
+/*
+ * A demo visitor's own changes, kept in memory on top of a shared, read-only
+ * snapshot of the synthetic household (ADR-0005).
+ *
+ * The bank's record, the seed rules and every other visitor's changes live
+ * outside a visitor's state, so nothing one visitor does can reach another,
+ * and nothing any visitor does reaches the database. The operations here
+ * follow the database versions in src/server/corrections.ts, recurring.ts and
+ * settings.ts step for step; src/demo/visitor-state.test.ts runs the same
+ * sequence through both and compares the results.
+ */
+
+export type Annotation = Readonly<{
+  readableName: string | null;
+  categoryId: string | null;
+  status: NonNullable<LedgerTransaction["status"]>;
+  ruleId: number | null;
+}>;
+
+export type Decision = "confirmed" | "dismissed";
+type RuleRow = RuleLike & { createdAt: Date };
+
+/** The synthetic household as every visitor first sees it. Loaded once and never changed. */
+export interface BaseSnapshot {
+  ledger: Ledger;
+  byId: ReadonlyMap<number, LedgerTransaction>;
+  annotations: ReadonlyMap<number, Annotation>;
+  rules: readonly RuleRow[];
+  decisions: ReadonlyMap<string, Decision>;
+  config: DashboardConfig;
+}
+
+export interface VisitorCorrection {
+  id: number;
+  createdAt: Date;
+  summary: string;
+  ruleId: number | null;
+  ruleSnapshot: RuleRow | null;
+  undoneAt: Date | null;
+  /** Each transaction it changed and its readable layer before, or null when it had none. */
+  changes: { transactionId: number; before: Annotation | null }[];
+}
+
+export interface VisitorState {
+  readonly id: string;
+  lastSeen: number;
+  /** Overrides of the base annotations; null means "this visitor's view has none". */
+  annotations: Map<number, Annotation | null>;
+  rules: RuleRow[];
+  corrections: VisitorCorrection[];
+  /** Overrides of the base decisions; null clears one. */
+  decisions: Map<string, Decision | null>;
+  config: DashboardConfig | null;
+  nextCorrectionId: number;
+  nextRuleId: number;
+  /** Size in entries, kept by the store to cap memory. */
+  weight: number;
+}
+
+/** How much one visitor may hold. Generous for a person, small for a script. */
+export const VISITOR_LIMITS = {
+  /** Corrections, including undone ones, before the visitor has to start over. */
+  corrections: 50,
+  /** Entries (changed annotations, recorded changes, rules, decisions) one visitor may hold. */
+  weight: 20_000,
+} as const;
+
+/** Visitor rule ids start here, well above any seed rule id, so they never collide. */
+const FIRST_VISITOR_RULE_ID = 1_000_000;
+
+export function newVisitorState(id: string, now: number): VisitorState {
+  return {
+    id,
+    lastSeen: now,
+    annotations: new Map(),
+    rules: [],
+    corrections: [],
+    decisions: new Map(),
+    config: null,
+    nextCorrectionId: 1,
+    nextRuleId: FIRST_VISITOR_RULE_ID,
+    weight: 1,
+  };
+}
+
+export function weightOf(state: VisitorState): number {
+  return 1 + state.annotations.size + state.rules.length + state.decisions.size + state.corrections.reduce((s, c) => s + 1 + c.changes.length, 0);
+}
+
+/** The snapshot as plain JSON: what scripts/demo-snapshot.ts writes into the image. */
+export interface SnapshotFile {
+  dataset: "synthetic";
+  ledger: Ledger;
+  annotations: [number, Annotation][];
+  rules: (RuleLike & { createdAt: string })[];
+  decisions: [string, Decision][];
+  config: DashboardConfig;
+}
+
+/** Reads the household into a snapshot file. Refuses a database that is not marked synthetic. */
+export async function readSnapshotFile(db: Db): Promise<SnapshotFile> {
+  if (!(await isMarkedSynthetic(db))) throw new DatabaseSafetyError("Demo mode serves only the synthetic household, and this database is not marked synthetic.");
+  const [ledger, annotationRows, ruleRows, decisionRows, config] = await Promise.all([
+    loadLedger(db),
+    db.select().from(annotations).orderBy(asc(annotations.transactionId)),
+    db.select().from(rules).orderBy(asc(rules.id)),
+    db.select().from(recurringDecisions),
+    getDashboardConfig(db),
+  ]);
+  return {
+    dataset: "synthetic",
+    ledger,
+    annotations: annotationRows.map((a) => [a.transactionId, { readableName: a.readableName, categoryId: a.categoryId, status: a.status, ruleId: a.ruleId }]),
+    rules: ruleRows.map((r) => ({ id: r.id, pattern: r.pattern, match: r.match, readableName: r.readableName, categoryId: r.categoryId, origin: r.origin, createdAt: r.createdAt.toISOString() })),
+    decisions: decisionRows.map((d) => [d.seriesKey, d.decision]),
+    config,
+  };
+}
+
+/** The frozen, shared snapshot every visitor starts from. */
+export function snapshotFromFile(file: SnapshotFile): BaseSnapshot {
+  if (file.dataset !== "synthetic") throw new DatabaseSafetyError("The demo snapshot is not marked as the synthetic household.");
+  const ledger = deepFreeze(file.ledger);
+  return {
+    ledger,
+    byId: new Map(ledger.transactions.map((t) => [t.id, t])),
+    annotations: new Map(file.annotations.map(([id, a]) => [id, Object.freeze({ ...a })])),
+    rules: deepFreeze(file.rules.map((r) => ({ ...r, createdAt: new Date(r.createdAt) }))),
+    decisions: new Map(file.decisions),
+    config: deepFreeze(file.config),
+  };
+}
+
+export async function loadBaseSnapshot(db: Db): Promise<BaseSnapshot> {
+  // Through JSON, so tests exercise exactly what the image ships.
+  return snapshotFromFile(JSON.parse(JSON.stringify(await readSnapshotFile(db))));
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+
+function effective(base: BaseSnapshot, state: VisitorState | undefined, transactionId: number): Annotation | null {
+  if (state?.annotations.has(transactionId)) return state.annotations.get(transactionId)!;
+  return base.annotations.get(transactionId) ?? null;
+}
+
+/** Sets this visitor's annotation, storing nothing when it equals the shared one. */
+function setAnnotation(base: BaseSnapshot, state: VisitorState, transactionId: number, a: Annotation | null) {
+  const shared = base.annotations.get(transactionId) ?? null;
+  if (a === shared) state.annotations.delete(transactionId);
+  else state.annotations.set(transactionId, a);
+}
+
+// ---- reads ----------------------------------------------------------------
+
+export function visitorLedger(base: BaseSnapshot, state: VisitorState | undefined): Ledger {
+  if (!state || state.annotations.size === 0) return base.ledger;
+  return {
+    ...base.ledger,
+    transactions: base.ledger.transactions.map((t) => {
+      if (!state.annotations.has(t.id)) return t;
+      const a = state.annotations.get(t.id)!;
+      return { ...t, readableName: a?.readableName ?? null, categoryId: a?.categoryId ?? null, status: a?.status ?? null };
+    }),
+  };
+}
+
+export function visitorConfig(base: BaseSnapshot, state: VisitorState | undefined): DashboardConfig {
+  return state?.config ?? base.config;
+}
+
+export function visitorRecurring(base: BaseSnapshot, state: VisitorState | undefined, ledger: Ledger): RecurringWithDecision[] {
+  const decisions = new Map<string, Decision | null>(base.decisions);
+  for (const [k, v] of state?.decisions ?? []) decisions.set(k, v);
+  return withDecisions(ledger, decisions);
+}
+
+/** The visitor's own corrections, newest first, in the shape the database version returns. */
+export function visitorCorrections(state: VisitorState | undefined, limit = 20) {
+  return [...(state?.corrections ?? [])]
+    .reverse()
+    .slice(0, limit)
+    .map((c) => ({ id: c.id, createdAt: c.createdAt, summary: c.summary, ruleId: c.ruleId, ruleSnapshot: c.ruleSnapshot, undoneAt: c.undoneAt }));
+}
+
+// ---- writes ---------------------------------------------------------------
+
+/** As correctTransaction in src/server/corrections.ts, against this visitor's view. */
+export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: CorrectionInput, now = new Date()) {
+  const input = correctionInput.parse(raw);
+  const target = base.byId.get(input.transactionId);
+  if (!target) throw new CorrectionError("transaction not found");
+  if (state.corrections.length >= VISITOR_LIMITS.corrections) {
+    throw new CorrectionError(`This demo keeps up to ${VISITOR_LIMITS.corrections} corrections per visitor. Use Start over to begin again.`);
+  }
+
+  let rule: RuleRow | null = null;
+  let affected: number[] = [target.id];
+  if (input.rule) {
+    if (!ruleMatches(input.rule, target.originalDescription)) throw new CorrectionError("the rule does not match this transaction");
+    rule = Object.freeze({
+      id: state.nextRuleId,
+      pattern: input.rule.pattern,
+      match: input.rule.match,
+      readableName: input.readableName,
+      categoryId: input.categoryId,
+      origin: "user" as const,
+      createdAt: now,
+    });
+    affected = base.ledger.transactions
+      .filter((t) => t.id === target.id || (effective(base, state, t.id)?.status !== "manual" && ruleMatches(rule!, t.originalDescription)))
+      .map((t) => t.id);
+  }
+  if (state.weight + 2 * affected.length + 2 > VISITOR_LIMITS.weight) {
+    throw new CorrectionError("That rule changes more than this demo keeps for one visitor. Use Start over, or pick a narrower pattern.");
+  }
+
+  if (rule) {
+    state.rules.push(rule);
+    state.nextRuleId++;
+  }
+  const correction: VisitorCorrection = {
+    id: state.nextCorrectionId++,
+    createdAt: now,
+    summary: `${target.originalDescription} → ${input.readableName}${rule ? ` (rule: ${rule.match} "${rule.pattern}")` : ""}`,
+    ruleId: rule?.id ?? null,
+    ruleSnapshot: rule,
+    undoneAt: null,
+    changes: affected.map((id) => ({ transactionId: id, before: effective(base, state, id) })),
+  };
+  state.corrections.push(correction);
+
+  const manual: Annotation = Object.freeze({ readableName: input.readableName, categoryId: input.categoryId, status: "manual", ruleId: rule?.id ?? null });
+  // One shared object for every transaction the rule named: memory per change is a map slot.
+  const byRule: Annotation = Object.freeze({ ...manual, status: "rule" });
+  for (const id of affected) setAnnotation(base, state, id, id === target.id ? manual : byRule);
+  return { correctionId: correction.id, ruleId: rule?.id ?? null, affected: affected.length };
+}
+
+/** As undoCorrection in src/server/corrections.ts, against this visitor's view. */
+export async function undoForVisitor(base: BaseSnapshot, state: VisitorState, correctionId: number, provider: NamingProvider, now = new Date()) {
+  const c = state.corrections.find((x) => x.id === correctionId);
+  if (!c) throw new CorrectionError("correction not found");
+  if (c.undoneAt) throw new CorrectionError("already undone");
+  const ids = new Set(c.changes.map((ch) => ch.transactionId));
+  const later = state.corrections.some((l) => !l.undoneAt && l.id > c.id && l.changes.some((ch) => ids.has(ch.transactionId)));
+  if (later) throw new CorrectionError("a later correction changed the same transactions; undo that one first");
+
+  for (const ch of c.changes) setAnnotation(base, state, ch.transactionId, ch.before);
+
+  let orphaned: number[] = [];
+  if (c.ruleId !== null) {
+    orphaned = base.ledger.transactions.map((t) => t.id).filter((id) => !ids.has(id) && effective(base, state, id)?.ruleId === c.ruleId);
+    for (const id of orphaned) setAnnotation(base, state, id, null);
+    state.rules = state.rules.filter((r) => r.id !== c.ruleId);
+  }
+  c.undoneAt = now;
+  if (orphaned.length) await nameForVisitor(base, state, orphaned, provider);
+}
+
+/** As nameTransactions in src/ingest/ingest.ts: rules first, then the provider, else the review queue. */
+async function nameForVisitor(base: BaseSnapshot, state: VisitorState, transactionIds: readonly number[], provider: NamingProvider) {
+  const allRules = [...base.rules, ...state.rules];
+  const unmatched: LedgerTransaction[] = [];
+  for (const id of transactionIds) {
+    if (effective(base, state, id) !== null) continue;
+    const t = base.byId.get(id)!;
+    const rule = findRule(allRules, t.originalDescription);
+    if (rule) setAnnotation(base, state, id, Object.freeze({ readableName: rule.readableName, categoryId: rule.categoryId, status: "rule", ruleId: rule.id }));
+    else unmatched.push(t);
+  }
+  if (!unmatched.length) return;
+  const suggestions = await provider.suggest(unmatched.map((t) => ({ description: t.originalDescription })));
+  unmatched.forEach((t, i) => {
+    const s = suggestions[i];
+    setAnnotation(
+      base,
+      state,
+      t.id,
+      Object.freeze(
+        s?.confident
+          ? { readableName: s.readableName, categoryId: s.categoryId, status: "provider" as const, ruleId: null }
+          : { readableName: null, categoryId: null, status: "needs_review" as const, ruleId: null },
+      ),
+    );
+  });
+}
+
+/**
+ * As setRecurringDecision in src/server/recurring.ts. A demo visitor may only
+ * decide on a series that exists in their view, so the number of decisions a
+ * visitor can hold is bounded by the household's data.
+ */
+export function decideForVisitor(base: BaseSnapshot, state: VisitorState, input: { seriesKey: string; decision: Decision | null }) {
+  const { seriesKey, decision } = decisionInput.parse(input);
+  const ledger = visitorLedger(base, state);
+  if (!visitorRecurring(base, state, ledger).some((s) => s.key === seriesKey)) throw new CorrectionError("unknown recurring charge");
+  if ((base.decisions.get(seriesKey) ?? null) === decision) state.decisions.delete(seriesKey);
+  else state.decisions.set(seriesKey, decision);
+}
+
+/** As saveDashboardConfig in src/server/settings.ts. */
+export function saveConfigForVisitor(state: VisitorState, input: unknown): DashboardConfig {
+  const config = normalizeConfig(dashboardConfigSchema.parse(input));
+  state.config = config;
+  return config;
+}

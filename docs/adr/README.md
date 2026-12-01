@@ -9,6 +9,7 @@ An ADR records what was decided and why. A mechanism is tried in a throwaway spi
 | # | Title | Status |
 |---|---|---|
 | 0001 | Product boundaries: read-only, one household per instance, public repository with synthetic data | decided |
-| 0002 | Stack, interface foundation and hosting | decided; hosting mechanisms open |
+| 0002 | Stack, interface foundation and hosting | decided; demo hosting and demo capacity settled by ADR-0005; private-instance hosting open |
 | 0003 | Data in and readable transactions | decided; aggregator and model choice open |
 | 0004 | AI-first delivery method | decided |
+| 0005 | Public demo hosting and visitor isolation | proposed in the pull request for #11; decided on merge |
