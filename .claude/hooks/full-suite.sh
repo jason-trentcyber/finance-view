@@ -11,7 +11,7 @@ HOOK_INPUT=$(cat)
 # A fingerprint of the working tree, so an unchanged tree is not re-run after it passed.
 state_dir="$(git rev-parse --git-dir)/claude-hooks"
 mkdir -p "$state_dir"
-fingerprint=$( { git rev-parse HEAD; git diff HEAD; git ls-files --others --exclude-standard -z | xargs -0 -r sha256sum; } | sha256sum | cut -d' ' -f1)
+fingerprint=$( { git rev-parse HEAD; git diff HEAD; git ls-files --others --exclude-standard -z | xargs -0 -r sha256sum 2>/dev/null; } | sha256sum | cut -d' ' -f1)
 [ "$(cat "$state_dir/green" 2>/dev/null)" = "$fingerprint" ] && exit 0
 
 # Sent back once already and nothing changed since: let the session end, and say so to the person.
