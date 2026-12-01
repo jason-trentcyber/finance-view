@@ -1,0 +1,77 @@
+name: Review agent
+
+# A fresh-context review of every pull request against the rubric in docs/AI-GOVERNANCE.md.
+# A blocking finding fails the "Review agent" status only after a second, separate pass confirms it.
+#
+# pull_request_target runs this file and the review script as they are on main, so a pull request
+# cannot change how it is reviewed. The pull request's code is never checked out or run: its diff is
+# read from the API and handed to a model that has no tools.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Run the review agent
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      CLAUDE_CODE_VERSION: 2.1.333
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Mark the review pending
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context="Review agent"
+          -f description="Reviewing" -f target_url="$RUN_URL" > /dev/null
+      - name: Install Claude Code
+        run: npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      - name: Review
+        id: review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
+          if [ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            printf '## Review agent: not configured\n\nThe repository has neither an `ANTHROPIC_API_KEY` nor a `CLAUDE_CODE_OAUTH_TOKEN` secret, so no review ran and the check fails closed.\n' | tee "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          node .github/scripts/review.ts --pr "$PR" --out "$RUNNER_TEMP/review.md"
+      - name: Report the result on the pull request
+        if: always() && steps.review.outcome != 'skipped'
+        env:
+          OUTCOME: ${{ steps.review.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then state=success; desc="No confirmed blocking findings"; else state=failure; desc="Blocked, or the review could not run"; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context="Review agent" \
+            -f description="$desc" -f target_url="$RUN_URL" > /dev/null
+          marker='<!-- review-agent -->'
+          { echo "$marker"; head -c 60000 "$RUNNER_TEMP/review.md" 2>/dev/null || echo "No report; see the run."; echo; echo "Commit $HEAD_SHA, [run]($RUN_URL)."; } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))][0].id // empty")
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
