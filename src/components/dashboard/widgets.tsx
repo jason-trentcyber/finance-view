@@ -1,112 +1,60 @@
-import Link from "next/link";
-import { Amount, FreshnessNote, Section, Stat } from "@/components/bits";
+import { Amount, DetailLink, FreshnessNote, Section, Stat } from "@/components/bits";
 import { CashflowChart, NetWorthChart } from "@/components/charts";
 import { Badge } from "@/components/ui/badge";
-import { categoryName } from "@/domain/categories";
 import { formatDate, formatMonth } from "@/domain/dates";
-import { money, percent } from "@/lib/format";
+import { money } from "@/lib/format";
 import type { DashboardData } from "@/server/dashboard";
+import { CategoryBars } from "./detail";
 
-function NumbersTable({ summary, head, rows }: { summary: string; head: string[]; rows: (string | React.ReactNode)[][] }) {
-  return (
-    <details className="mt-2 text-sm">
-      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{summary}</summary>
-      <table className="mt-2 w-full table-fixed text-xs">
-        <thead>
-          <tr className="text-left text-muted-foreground">
-            {head.map((h, i) => (
-              <th key={h} className={i === 0 ? "py-1 font-normal" : "py-1 text-right font-normal"}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} className="border-t border-border/60">
-              {r.map((c, j) => (
-                <td key={j} className={j === 0 ? "truncate py-1" : "py-1 text-right tabular-nums"}>
-                  {c}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
-  );
-}
+/*
+ * The dashboard's widgets: each answers its question at a glance and links to the
+ * page with the full detail. On a screen with room for it (the `fit` variant) a
+ * widget fills its grid cell, and a chart takes the height the widget has left.
+ */
+
+const FILL = "fit:flex fit:h-full fit:flex-col";
+
+/** How many spending categories the dashboard shows; the rest are on /cashflow. */
+export const TOP_CATEGORIES = 5;
 
 export function NetWorthWidget({ d }: { d: DashboardData }) {
   const latest = d.netWorth.at(-1);
   if (!latest) return null;
-  const nameOf = (id: string) => d.accountRows.find((r) => r.account.id === id)?.account.name ?? id;
-  const carried = latest.accounts.filter((a) => a.stale);
+  const carried = latest.accounts.filter((a) => a.stale).length;
   return (
-    <Section title="Net worth" aside={`at ${formatDate(latest.date)}`} data-testid="widget-net-worth">
-      <div className="mb-3 grid grid-cols-3 gap-3">
-        <Stat label="Net worth" value={money(latest.netCents, { whole: true })} />
-        <Stat label="Assets" value={money(latest.assetsCents, { whole: true })} />
-        <Stat label="Debts" value={money(latest.liabilitiesCents, { whole: true })} />
+    <Section title="Net worth" aside={<DetailLink href="/accounts">Accounts</DetailLink>} className={FILL} data-testid="widget-net-worth">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span className="text-2xl font-medium text-navy tabular-nums" data-testid="net-worth-value">
+          {money(latest.netCents, { whole: true })}
+        </span>
+        <span className="text-sm text-muted-foreground">
+          at {formatDate(latest.date)} · assets {money(latest.assetsCents, { whole: true })} · debts {money(latest.liabilitiesCents, { whole: true })}
+        </span>
       </div>
-      <NetWorthChart data={d.netWorth.map((p) => ({ label: formatMonth(p.month), net: p.netCents / 100 }))} />
-      {carried.length ? (
-        <p className="mt-2 text-xs text-muted-foreground" data-testid="carried-forward">
-          Last known balance carried forward, not updated this month:{" "}
-          {carried.map((a, i) => (
-            <span key={a.accountId}>
-              {i ? ", " : ""}
-              {nameOf(a.accountId)} (as of {formatDate(a.asOf)}
-              {a.source === "manual" ? ", manual" : ""})
-            </span>
-          ))}
-          .
+      <NetWorthChart data={d.netWorth.map((p) => ({ label: formatMonth(p.month), net: p.netCents / 100 }))} fill />
+      {carried ? (
+        <p className="mt-1 text-sm text-muted-foreground" data-testid="carried-forward-count">
+          {carried === 1 ? "1 balance" : `${carried} balances`} carried forward from an earlier date
         </p>
       ) : null}
-      {latest.missing.length ? <p className="mt-1 text-xs text-muted-foreground">No balance yet, left out: {latest.missing.map(nameOf).join(", ")}.</p> : null}
-      <NumbersTable
-        summary="Show the numbers"
-        head={["Month end", "Assets", "Debts", "Net worth"]}
-        rows={d.netWorth.map((p) => [
-          `${formatMonth(p.month)}${p.accounts.some((a) => a.stale) ? ` · ${p.accounts.filter((a) => a.stale).length} carried forward` : ""}`,
-          money(p.assetsCents, { whole: true }),
-          money(p.liabilitiesCents, { whole: true }),
-          money(p.netCents, { whole: true }),
-        ])}
-      />
     </Section>
   );
 }
 
 export function CashflowWidget({ d }: { d: DashboardData }) {
-  const last = d.cashflow.at(-1);
-  if (!last) return null;
+  if (!d.cashflow.length) return null;
   const total = d.cashflow.reduce((s, m) => ({ i: s.i + m.incomeCents, s: s.s + m.spendingCents, d: s.d + m.debtPaymentsCents }), { i: 0, s: 0, d: 0 });
   return (
-    <Section title="Monthly cashflow" aside={`${formatMonth(d.months[0]!)} to ${formatMonth(d.months.at(-1)!)}`} data-testid="widget-cashflow">
-      <div className="mb-3 grid grid-cols-2 gap-3">
-        <Stat label="Income" value={money(total.i, { whole: true })} />
-        <Stat
-          label="Money out"
-          value={<span data-testid="money-out">{money(total.s + total.d, { whole: true })}</span>}
-          note={`Spending ${money(total.s, { whole: true })} · loan payments ${money(total.d, { whole: true })}`}
-        />
+    <Section title="Monthly cashflow" aside={<DetailLink href="/cashflow">Cashflow</DetailLink>} className={FILL} data-testid="widget-cashflow">
+      <div className="mb-1 grid grid-cols-3 gap-3">
+        <Stat label="Income" value={money(total.i, { whole: true })} testId="cashflow-income" />
+        <Stat label="Spending" value={money(total.s, { whole: true })} testId="cashflow-spending" />
+        <Stat label="Loan payments" value={money(total.d, { whole: true })} testId="cashflow-loans" />
       </div>
-      <CashflowChart data={d.cashflow.map((m) => ({ label: formatMonth(m.month), income: m.incomeCents / 100, spending: m.spendingCents / 100, loans: m.debtPaymentsCents / 100 }))} />
-      <p className="mt-2 text-xs text-muted-foreground">
-        Money out is spending plus loan and mortgage payments, stacked in that order. Loan payments are kept apart from spending because part of each one pays down a debt. Transfers between your own accounts, card payments and investment contributions are neither income nor money out. Refunds reduce spending.
+      <p className="mb-1 text-sm text-muted-foreground">
+        {formatMonth(d.months[0]!)} to {formatMonth(d.months.at(-1)!)} · money out <span data-testid="money-out">{money(total.s + total.d, { whole: true })}</span>
       </p>
-      <NumbersTable
-        summary="Show the numbers"
-        head={["Month", "Income", "Spending", "Loans", "Money out"]}
-        rows={d.cashflow.map((m) => [
-          formatMonth(m.month),
-          money(m.incomeCents, { whole: true }),
-          money(m.spendingCents, { whole: true }),
-          money(m.debtPaymentsCents, { whole: true }),
-          money(m.spendingCents + m.debtPaymentsCents, { whole: true }),
-        ])}
-      />
+      <CashflowChart data={d.cashflow.map((m) => ({ label: formatMonth(m.month), income: m.incomeCents / 100, spending: m.spendingCents / 100, loans: m.debtPaymentsCents / 100 }))} fill />
     </Section>
   );
 }
@@ -114,45 +62,38 @@ export function CashflowWidget({ d }: { d: DashboardData }) {
 export function SpendingWidget({ d }: { d: DashboardData }) {
   const max = Math.max(1, ...d.categories.map((c) => c.cents));
   const total = d.categories.reduce((s, c) => s + c.cents, 0);
+  const rest = d.categories.length - TOP_CATEGORIES;
   return (
-    <Section title="Spending by category" aside={`${d.months.length} months`} data-testid="widget-spending">
-      <ul className="space-y-2">
-        {d.categories.map((c) => (
-          <li key={c.categoryId} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3 text-sm">
-            <span className="truncate">{categoryName(c.categoryId)}</span>
-            <span className="h-2 rounded-r-[4px] bg-chart-1" style={{ width: `${Math.max(0, (c.cents / max) * 100)}%` }} aria-hidden />
-            <span className="text-right tabular-nums">
-              {money(c.cents, { whole: true })} <span className="text-xs text-muted-foreground">{percent(total ? c.cents / total : 0)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+    <Section title="Spending by category" aside={<DetailLink href="/cashflow#categories">All categories</DetailLink>} className={FILL} data-testid="widget-spending">
+      <CategoryBars categories={d.categories.slice(0, TOP_CATEGORIES)} max={max} total={total} />
+      <p className="mt-2 text-sm text-muted-foreground">
+        {d.months.length} months{rest > 0 ? ` · ${rest} more ${rest === 1 ? "category" : "categories"}` : ""}
+      </p>
     </Section>
   );
 }
 
 export function RecurringWidget({ d }: { d: DashboardData }) {
   return (
-    <Section title="Recurring charges" aside={<Link href="/recurring" className="underline-offset-4 hover:underline">See all</Link>} data-testid="widget-recurring">
-      <div className="mb-3 grid grid-cols-3 gap-3">
-        <Stat label="Active" value={d.recurring.active} />
-        <Stat label="About per month" value={money(d.recurring.monthlyEquivalent, { whole: true })} />
-        <Stat label="Price changes" value={d.recurring.priceChanges} />
-      </div>
-      <ul className="divide-y divide-border/60 text-sm">
+    <Section title="Recurring charges" aside={<DetailLink href="/recurring">All charges</DetailLink>} className={FILL} data-testid="widget-recurring">
+      <p className="text-sm text-muted-foreground">
+        {d.recurring.active} active · about {money(d.recurring.monthlyEquivalent, { whole: true })} a month · {d.recurring.priceChanges} price {d.recurring.priceChanges === 1 ? "change" : "changes"}
+      </p>
+      <ul className="divide-y divide-border/60">
         {d.recurring.upcoming.map((r) => (
-          <li key={r.key} className="flex items-center justify-between gap-3 py-2">
-            <span className="min-w-0 truncate">
-              {r.name}
+          <li key={r.key} className="py-1.5" data-testid="recurring-shortlist-item">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate">{r.name}</span>
+              <Amount cents={r.lastAmountCents} className="shrink-0" />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+              <span>next {formatDate(r.nextExpected!)}</span>
               {r.priceChange ? (
-                <Badge variant="outline" className="ml-2">
-                  price changed
+                <Badge variant="outline" className="border-status-warning/40 bg-status-warning-bg text-sm text-status-warning" data-testid="price-change">
+                  price changed {money(r.priceChange.fromCents)} → {money(r.priceChange.toCents)}
                 </Badge>
               ) : null}
-            </span>
-            <span className="shrink-0 text-right text-xs text-muted-foreground">
-              <Amount cents={r.lastAmountCents} className="text-sm text-foreground" /> · next {formatDate(r.nextExpected!)}
-            </span>
+            </div>
           </li>
         ))}
       </ul>
@@ -164,33 +105,35 @@ export function InvestmentsWidget({ d }: { d: DashboardData }) {
   const value = d.investments.reduce((s, i) => s + (i.latest?.balanceCents ?? 0), 0);
   const sum = d.investments.reduce((s, i) => ({ c: s.c + i.summary.contributionsCents, m: s.m + i.summary.marketChangeCents, v: s.v + i.summary.changeCents }), { c: 0, m: 0, v: 0 });
   return (
-    <Section title="Investments" aside={<Link href="/investments" className="underline-offset-4 hover:underline">Details</Link>} data-testid="widget-investments">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <Section title="Investments" aside={<DetailLink href="/investments">Holdings</DetailLink>} className={FILL} data-testid="widget-investments">
+      <div className="grid grid-cols-2 gap-3">
         <Stat label="Value" value={money(value, { whole: true })} />
+        <Stat label="Change in value" value={money(sum.v, { whole: true, signed: true })} />
         <Stat label="Contributions" value={money(sum.c, { whole: true, signed: true })} />
         <Stat label="Market change" value={money(sum.m, { whole: true, signed: true })} />
-        <Stat label="Change in value" value={money(sum.v, { whole: true, signed: true })} />
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Change in value is contributions plus market change, over the valuations in the selected months. A deposit is a contribution, not a gain.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Change in value is contributions plus market change. A deposit is a contribution, not a gain.</p>
     </Section>
   );
 }
 
+/** The accounts that need attention: the stale ones. Every account is on /accounts. */
 export function AccountsWidget({ d }: { d: DashboardData }) {
+  const stale = d.accountRows.filter((r) => r.freshness.stale);
+  const current = d.accountRows.length - stale.length;
   return (
-    <Section title="Accounts" data-testid="widget-accounts">
+    <Section title="Accounts" aside={<DetailLink href="/accounts">All accounts</DetailLink>} className={FILL} data-testid="widget-accounts">
+      <p className="text-sm text-muted-foreground" data-testid="accounts-summary">
+        {current} of {d.accountRows.length} accounts up to date{stale.length ? `; ${stale.length} not updated within their limit` : ""}.
+      </p>
       <ul className="divide-y divide-border/60">
-        {d.accountRows.map(({ account, latest, freshness }) => (
-          <li key={account.id} className="flex items-start justify-between gap-3 py-2" data-testid={`account-${account.id}`}>
+        {stale.map(({ account, latest, freshness }) => (
+          <li key={account.id} className="flex items-start justify-between gap-3 py-1.5" data-testid={`account-${account.id}`}>
             <div className="min-w-0">
-              <div className="truncate text-sm font-medium">{account.name}</div>
-              {account.source === "synced" ? <div className="truncate text-xs text-muted-foreground">{account.institution}</div> : null}
+              <div className="truncate">{account.name}</div>
               <FreshnessNote account={account} freshness={freshness} />
             </div>
-            <div className="shrink-0 text-right">
-              {latest ? <Amount cents={account.class === "liability" ? -latest.balanceCents : latest.balanceCents} className="text-sm" /> : <span className="text-sm text-muted-foreground">No balance</span>}
-              {latest ? <div className="text-xs text-muted-foreground">as of {formatDate(latest.asOf)}</div> : null}
-            </div>
+            {latest ? <Amount cents={account.class === "liability" ? -latest.balanceCents : latest.balanceCents} className="shrink-0" /> : null}
           </li>
         ))}
       </ul>

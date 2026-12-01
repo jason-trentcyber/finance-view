@@ -14,7 +14,7 @@ Node 22 or later. No database server is needed: without `DATABASE_URL` the app u
 | `npm run lint` | ESLint and the TypeScript compiler |
 | `npm test` | Unit and database tests (Vitest, in-memory Postgres) |
 | `npm run build` | Production build |
-| `npm run test:e2e` | Browser tests against the production build, including the 390 px phone layout (run `npm run build` first) |
+| `npm run test:e2e` | Browser tests against the production build: the 390 px phone layout, the dashboard fitting one screen at 1440 x 900 and 1920 x 1080, and both colour themes with an axe contrast check (run `npm run build` first) |
 | `npm run db:reset` | Start again from a freshly generated synthetic household |
 
 Against a Postgres server (`DATABASE_URL`), nothing is seeded unless `FV_SEED_SYNTHETIC=true`, and `npm run db:reset` refuses any database that is not marked as the synthetic household. The tests for that need a throwaway server in `TEST_DATABASE_URL`; CI provides one.

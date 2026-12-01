@@ -1,9 +1,16 @@
 import { expect, test } from "@playwright/test";
 
 // Check 11: stale data that looks current.
+// The full list moved behind the dashboard's accounts widget (#10); the widget itself shows the stale ones.
 test("every account shows when it last updated, and the stale ones are visibly marked", async ({ page }) => {
   await page.goto("/");
-  const accounts = page.getByTestId("widget-accounts").locator('[data-testid^="account-"]');
+  const widget = page.getByTestId("widget-accounts");
+  for (const id of ["card-travel", "retirement", "home"]) await expect(widget.getByTestId(`account-${id}`).getByTestId("stale-badge"), id).toBeVisible();
+  await expect(widget.locator('[data-testid^="account-"]')).toHaveCount(3);
+  await expect(widget.getByTestId("accounts-summary")).toHaveText("7 of 10 accounts up to date; 3 not updated within their limit.");
+
+  await page.goto("/accounts");
+  const accounts = page.getByTestId("accounts-list").locator('[data-testid^="account-"]');
   await expect(accounts).toHaveCount(10);
   for (const row of await accounts.all()) await expect(row.getByTestId("freshness")).toContainText(/Updated|updated/);
 
@@ -19,6 +26,8 @@ test("every account shows when it last updated, and the stale ones are visibly m
 // Check 4 in the interface: a carried-forward balance says so, with its as-of date.
 test("net worth names the balances carried forward and their as-of dates", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByTestId("carried-forward-count")).toHaveText("5 balances carried forward from an earlier date");
+  await page.goto("/accounts");
   const note = page.getByTestId("carried-forward");
   await expect(note).toContainText("401(k) (as of Sep 30, 2026)");
   await expect(note).toContainText("Home (as of Apr 15, 2026, manual)");
@@ -70,10 +79,11 @@ test("cashflow shows money out as spending plus loan payments, with loan payment
   await page.goto("/");
   const widget = page.getByTestId("widget-cashflow");
   const dollars = (s: string) => Number(s.replace(/[^0-9.]/g, ""));
-  const note = await widget.getByText(/^Spending \$[\d,]+ · loan payments \$[\d,]+$/).innerText();
-  const [spending, loans] = note.match(/\$[\d,]+/g)!.map(dollars);
+  const spending = dollars(await widget.getByTestId("cashflow-spending").locator("[data-stat-value]").innerText());
+  const loans = dollars(await widget.getByTestId("cashflow-loans").locator("[data-stat-value]").innerText());
   expect(loans).toBeGreaterThan(0);
-  expect(dollars(await widget.getByTestId("money-out").innerText())).toBe(spending! + loans!);
+  expect(spending).toBeGreaterThan(0);
+  expect(dollars(await widget.getByTestId("money-out").innerText())).toBe(spending + loans);
   for (const name of ["Income", "Spending", "Loan payments"]) await expect(widget.locator(".recharts-wrapper").locator("..").getByText(name, { exact: true })).toBeVisible();
   // Three series, two of them stacked: 14 months of bars each.
   await expect(widget.locator(".recharts-bar-rectangle")).toHaveCount(14 * 3);
