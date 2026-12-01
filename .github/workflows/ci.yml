@@ -158,7 +158,13 @@ jobs:
         run: GOBIN="$RUNNER_TEMP/bin" go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
       # Blocking: what this change would put on main (squash merges only, so its intermediate commits never land).
       - name: Scan the files this change would merge
-        run: '"$RUNNER_TEMP/bin/gitleaks" dir . --redact --no-banner --verbose'
+        run: |
+          if ! "$RUNNER_TEMP/bin/gitleaks" dir . --redact --no-banner --verbose --report-format json --report-path "$RUNNER_TEMP/leaks.json"; then
+            # One annotation per finding, so the reason is on the check itself, not only in the log.
+            node -e 'for (const l of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))
+              console.log(`::error file=${l.File},line=${l.StartLine},title=Secret (${l.RuleID})::${l.Description}. Remove it, and rotate it if it was real.`)' "$RUNNER_TEMP/leaks.json"
+            exit 1
+          fi
       # A secret in any pushed commit is already public, merged or not. Rotate it first (docs/AI-GOVERNANCE.md).
       - name: Scan every commit in the pull request
         if: github.event_name == 'pull_request'
