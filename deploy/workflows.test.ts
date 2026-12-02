@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { OPT_IN_LABEL } from "../.github/scripts/review-gate";
 
 // Milestone 2, checks 9, 10 and 11, read from the workflow files themselves.
 
@@ -63,6 +64,57 @@ describe("workflows", () => {
     });
     it("only workflows on pull_request_target or main use secrets", () => {
       for (const f of files.filter((f) => !privileged.includes(f) && f !== "deploy.yml")) expect(read(f), f).not.toMatch(/secrets\./);
+    });
+
+    // Issue #19: pull_request_target runs for a fork without approval, so nothing that spends may run
+    // before, or without, the gate in .github/scripts/review-gate.ts saying so.
+    describe("the review agent's gate", () => {
+      const review = read("review.yml");
+      const steps = review.slice(review.indexOf("\n    steps:")).split(/\n {6}- /).slice(1);
+      const gateAt = steps.findIndex((s) => /^\s+id: gate$/m.test(s));
+      /** The step's whole `if:` line, so a condition cannot be widened with `||` and still pass. */
+      const condition = (s: string | undefined) => s?.match(/^\s+if: (.+)$/m)?.[1];
+      const named = (name: string) => steps.find((s) => s.startsWith(`name: ${name}`));
+
+      it("runs main's gate script before any step that installs or calls the model", () => {
+        expect(gateAt).toBeGreaterThan(-1);
+        expect(steps[gateAt]).toContain("run: node .github/scripts/review-gate.ts");
+        const spending = steps.map((s, i) => ({ s, i })).filter(({ s }) => /secrets\.|claude|review\.ts/i.test(s) && !/review-gate\.ts/.test(s));
+        expect(spending.map(({ s }) => s.split("\n")[0])).toEqual(["name: Install Claude Code", "name: Review"]);
+        for (const { s, i } of spending) {
+          expect(i, s.split("\n")[0]).toBeGreaterThan(gateAt);
+          expect(condition(s), s.split("\n")[0]).toBe("steps.gate.outputs.review == 'true'");
+        }
+      });
+      it("removes the label when the gate says so", () => {
+        const remove = named("Remove the review:ok label");
+        expect(condition(remove)).toBe("steps.gate.outputs.clear == 'true'");
+        expect(remove).toContain('gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review%3Aok"');
+      });
+      it("reports whenever a review was started, and only then, so no status is left as Reviewing and a waiting fork keeps its own", () => {
+        const report = named("Report the result");
+        expect(condition(report)).toBe("always() && steps.gate.outputs.review == 'true'");
+        // The review reads the pull request by number; a result for a commit the pull request has left is a failure.
+        expect(report).toMatch(/pulls\/\$PR" --jq \.head\.sha\)" != "\$HEAD_SHA" \]; then state=failure/);
+      });
+      it("marks a fork as waiting without overwriting a result its commit already has", () => {
+        const waiting = named("Mark a fork as waiting");
+        expect(condition(waiting)).toBe("steps.gate.outputs.waiting == 'true'");
+        expect(waiting).toContain('commits/$HEAD_SHA/statuses');
+        expect(waiting).toMatch(/case "\$latest" in\n\s+none\|"Waiting for the maintainer"\*\)\n\s+gh api "repos\/\$GITHUB_REPOSITORY\/statuses\/\$HEAD_SHA" -f state=pending -f context="Review agent"/);
+        // Nothing else in the step posts a status.
+        expect(waiting!.match(/statuses\/\$HEAD_SHA" -f/g)).toHaveLength(1);
+      });
+      it("takes the model secret from an environment, which the maintainer limits to main", () => {
+        expect(review).toMatch(/pull_request_target:\n\s+types: \[opened, synchronize, reopened, ready_for_review, labeled\]\n\npermissions: \{\}\n/);
+        expect(review).toMatch(/^ {4}environment: review$/m);
+      });
+      it("is started by a label being added, and another label neither starts a job nor cancels a review", () => {
+        expect(review).toContain("    if: github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == 'review:ok')\n");
+        expect(review).toMatch(/group: review-\$\{\{ github\.event\.pull_request\.number \}\}\$\{\{ github\.event\.action == 'labeled' && github\.event\.label\.name != 'review:ok' && format\('-other-label-\{0\}', github\.run_id\) \|\| '' \}\}/);
+        // The label is spelled in three places in the workflow and once in the script; they have to agree.
+        expect(new Set(review.match(/review(:|%3A)ok/g)!.map((l) => l.replace("%3A", ":")))).toEqual(new Set([OPT_IN_LABEL]));
+      });
     });
   });
 });
