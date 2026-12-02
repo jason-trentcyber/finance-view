@@ -11,13 +11,12 @@ name: Review agent
 # maintainer's model credential. A fork is therefore reviewed only when the maintainer adds the
 # `review:ok` label: one label, one review of the current commit (.github/scripts/review-gate.ts).
 #
-# pull_request_target takes this file from the pull request's base branch, so a branch holding an older
-# or weakened copy would be reviewed by that copy. The model secret therefore lives on the `review`
-# environment, which only main may use: a pull request into any other branch cannot reach it.
+# The model secret lives on the `review` environment, which only main may use, and not on the
+# repository: a repository secret can be read by a workflow on any branch that someone with push
+# access, a coding agent included, pushes.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-    branches: [main]
 
 permissions: {}
 

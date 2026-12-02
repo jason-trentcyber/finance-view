@@ -105,8 +105,8 @@ describe("workflows", () => {
         // Nothing else in the step posts a status.
         expect(waiting!.match(/statuses\/\$HEAD_SHA" -f/g)).toHaveLength(1);
       });
-      it("keeps the model secret out of reach of a pull request into any branch but main", () => {
-        expect(review).toMatch(/pull_request_target:\n\s+types: \[opened, synchronize, reopened, ready_for_review, labeled\]\n\s+branches: \[main\]\n/);
+      it("takes the model secret from an environment, which the maintainer limits to main", () => {
+        expect(review).toMatch(/pull_request_target:\n\s+types: \[opened, synchronize, reopened, ready_for_review, labeled\]\n\npermissions: \{\}\n/);
         expect(review).toMatch(/^ {4}environment: review$/m);
       });
       it("is started by a label being added, and another label neither starts a job nor cancels a review", () => {
