@@ -34,7 +34,7 @@ export default async function InvestmentsPage() {
       <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="investment-summary">
         <Stat label="Value now" value={money(holdings.reduce((s, h) => s + h.valueCents, 0), { whole: true })} note="latest valuation of each account" />
         <Stat label="Contributions" value={money(total.contributionsCents, { whole: true, signed: true })} note="money put in" />
-        <Stat label="Market change" value={money(total.marketChangeCents, { whole: true, signed: true })} note="change not explained by contributions" />
+        <Stat label="Market change" value={money(total.marketChangeCents, { whole: true, signed: true })} note="prices, dividends and interest, less fees" />
         <Stat label="Change in value" value={money(total.changeCents, { whole: true, signed: true })} note="contributions plus market change" />
       </div>
 
