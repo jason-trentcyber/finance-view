@@ -78,11 +78,15 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
     });
   };
 
-  const changeTransfer = (action: () => ReturnType<typeof unlinkTransferAction>, message: string) =>
+  const changeTransfer = (action: () => ReturnType<typeof linkTransferAction>, message: string) =>
     start(async () => {
       const r = await action();
       if (r.ok) saved(message, r.value.correctionId);
-      else toast.error(r.error);
+      else {
+        toast.error(r.error);
+        // A refusal usually means the page is out of date; show the pair as it is now.
+        router.refresh();
+      }
     });
 
   return (
@@ -159,7 +163,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
                 <span className="tabular-nums">{transfer.linked.with.amount}</span>). Neither side counts as income or spending.
               </p>
               <div>
-                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => changeTransfer(() => unlinkTransferAction(tx.id), "No longer a transfer")} data-testid="unlink-transfer">
+                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => changeTransfer(() => unlinkTransferAction(tx.id, transfer.linked.with.id), "No longer a transfer")} data-testid="unlink-transfer">
                   Not a transfer
                 </Button>
               </div>

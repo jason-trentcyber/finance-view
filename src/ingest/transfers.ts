@@ -1,4 +1,4 @@
-import type { CategoryKind } from "@/domain/categories";
+import { getCategory, type CategoryKind } from "@/domain/categories";
 import { daysBetween, type IsoDate } from "@/domain/dates";
 
 export interface TransferCandidate {
@@ -84,6 +84,8 @@ export function pairByHand(a: Side, b: Side, kindOf: (accountId: string) => Acco
   if (kindOf(a.accountId) === "other" || kindOf(b.accountId) === "other") return "only bank, card and investment accounts take part in transfers";
   const [out, inn] = a.amountCents < 0 ? [a, b] : [b, a];
   if (!(out.amountCents < 0 && inn.amountCents > 0)) return "a transfer is money out of one account and into another";
+  // As in matching: money leaving a card is a purchase, never the outgoing side of a transfer.
+  if (kindOf(out.accountId) === "card") return "money leaving a card is a purchase, not a transfer";
   if (inn.amountCents !== -out.amountCents) return "the two amounts are not the same";
   return { outTransactionId: out.id, inTransactionId: inn.id, kind: kindOfTransfer(kindOf(inn.accountId)) };
 }
@@ -94,17 +96,23 @@ export const HAND_LINK_WINDOW_DAYS = 31;
 /**
  * The transactions a person could link to `tx` as its other half: not yet
  * part of a transfer, the same amount the other way, in another account,
- * within a month either side. Nearest date first.
+ * within a month either side. Nearest date first. As in matching, nothing
+ * already named as income, spending or a loan payment is offered, so a card
+ * purchase and its reimbursement are never suggested as a transfer.
  */
-export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKind: string | null }>(
+export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKind: string | null; categoryId: string | null }>(
   tx: T,
   all: readonly T[],
   kindOf: (accountId: string) => AccountKind,
   limit = 5,
 ): T[] {
-  if (tx.transferKind) return [];
+  const eligible = (t: T) => {
+    const kind = getCategory(t.categoryId)?.kind;
+    return !t.transferKind && (!kind || kind === "transfer");
+  };
+  if (!eligible(tx)) return [];
   return all
-    .filter((o) => !o.transferKind && o.amountCents === -tx.amountCents && typeof pairByHand(tx, o, kindOf) !== "string")
+    .filter((o) => eligible(o) && o.amountCents === -tx.amountCents && typeof pairByHand(tx, o, kindOf) !== "string")
     .map((o) => ({ o, gap: Math.abs(daysBetween(tx.postedOn, o.postedOn)) }))
     .filter((c) => c.gap <= HAND_LINK_WINDOW_DAYS)
     .sort((x, y) => x.gap - y.gap || x.o.id - y.o.id)

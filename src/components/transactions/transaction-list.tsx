@@ -14,9 +14,9 @@ const TRANSFER_LABEL = { transfer: "Own-account transfer", card_payment: "Card p
  * A list rather than a wide table, so it fits a phone without sideways scrolling.
  * The readable name sits above the bank's original text, which is always shown.
  * `all` is every transaction in the household, where the other side of a
- * transfer is looked up; it defaults to the ones shown.
+ * transfer is looked up.
  */
-export function TransactionList({ transactions, accounts, all = transactions }: { transactions: LedgerTransaction[]; accounts: LedgerAccount[]; all?: LedgerTransaction[] }) {
+export function TransactionList({ transactions, accounts, all }: { transactions: LedgerTransaction[]; accounts: LedgerAccount[]; all: LedgerTransaction[] }) {
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const types = new Map(accounts.map((a) => [a.id, a.type]));
   const kindOf = (accountId: string) => accountKind(types.get(accountId) ?? "");

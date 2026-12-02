@@ -319,10 +319,11 @@ function recordTransferChange(base: BaseSnapshot, state: VisitorState, change: T
  * to keep the pair out of, and no exclusion to record.
  */
 export function unlinkForVisitor(base: BaseSnapshot, state: VisitorState, raw: UnlinkInput, now = new Date()) {
-  const { transactionId } = unlinkInput.parse(raw);
+  const { transactionId, withTransactionId } = unlinkInput.parse(raw);
   const target = base.byId.get(transactionId);
   const link = target ? effectiveLink(base, state, transactionId) : null;
   if (!target || !link) throw new CorrectionError("this transaction is not part of a transfer");
+  if (link.transferWith !== withTransactionId) throw new CorrectionError("this pair has changed; reload the page");
   refuseAtLimit(state);
   const [outTransactionId, inTransactionId] = target.amountCents < 0 ? [transactionId, link.transferWith] : [link.transferWith, transactionId];
   const change: TransferChange = { action: "unlink", outTransactionId, inTransactionId, kind: link.transferKind };

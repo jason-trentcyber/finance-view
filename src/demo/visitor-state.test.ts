@@ -59,7 +59,7 @@ describe("a visitor's view follows the database version exactly", () => {
     // One card payment: the debit from checking and the credit it was paired with on the card.
     const payOut = base.ledger.transactions.find((t) => t.transferKind === "card_payment" && t.amountCents < 0)!;
     const payIn = payOut.transferWith!;
-    const steps: ({ correct: CorrectionInput } | { undo: number } | { unlink: number } | { link: [number, number] })[] = [
+    const steps: ({ correct: CorrectionInput } | { undo: number } | { unlink: [number, number] } | { link: [number, number] })[] = [
       { correct: { transactionId: cafe1, readableName: "Corner Bean", categoryId: "dining" } },
       { correct: { transactionId: stall, readableName: "Market stall", categoryId: "groceries", rule: { pattern: "SQ MRKT STALL", match: "contains" } } },
       // A rule that skips the hand-named cafe1.
@@ -74,35 +74,43 @@ describe("a visitor's view follows the database version exactly", () => {
       { undo: 1 },
       { undo: 3 },
       { undo: 77 }, // refused: not found
-      { unlink: payOut.id }, // correction 5
-      { unlink: payOut.id }, // refused: no longer part of a transfer
+      { unlink: [payOut.id, cafe1] }, // refused: that is not the other side of this pair
+      { unlink: [payOut.id, payIn] }, // correction 5
+      { unlink: [payOut.id, payIn] }, // refused: no longer part of a transfer
       { link: [payIn, payOut.id] }, // correction 6, the same pair by hand
       { undo: 5 }, // refused: correction 6 changed the same transactions
       { link: [payOut.id, payIn] }, // refused: already part of a transfer
-      { unlink: payIn }, // correction 7, asked from the other side
+      { unlink: [payIn, payOut.id] }, // correction 7, asked from the other side
       { undo: 6 }, // refused: correction 7 changed the same transactions
       { link: [payOut.id, cafe1] }, // refused: not one move of money
       { link: [payOut.id, 999_999] }, // refused: not found
+      { link: [payOut.id, 3_000_000_000] }, // refused: not an id any transaction could have
+      { unlink: [3_000_000_000, payIn] }, // refused the same way
       { undo: 7 },
       { undo: 6 },
       { undo: 5 },
     ];
 
     let n = 0;
+    const outcomes: string[] = [];
     for (const step of steps) {
       n++;
       const [fromDb, fromVisitor] =
         "correct" in step
           ? [await outcome(correctTransaction(h.db, step.correct)), await outcome(() => correctForVisitor(base, visitor, step.correct))]
           : "unlink" in step
-            ? [await outcome(unlinkTransfer(h.db, { transactionId: step.unlink })), await outcome(() => unlinkForVisitor(base, visitor, { transactionId: step.unlink }))]
+            ? [
+                await outcome(unlinkTransfer(h.db, { transactionId: step.unlink[0], withTransactionId: step.unlink[1] })),
+                await outcome(() => unlinkForVisitor(base, visitor, { transactionId: step.unlink[0], withTransactionId: step.unlink[1] })),
+              ]
             : "link" in step
               ? [
                   await outcome(linkTransfer(h.db, { transactionId: step.link[0], otherTransactionId: step.link[1] })),
                   await outcome(() => linkForVisitor(base, visitor, { transactionId: step.link[0], otherTransactionId: step.link[1] })),
                 ]
               : [await outcome(undoCorrection(h.db, step.undo, provider)), await outcome(undoForVisitor(base, visitor, step.undo, provider))];
-      expect(fromVisitor, `step ${n}`).toBe(fromDb);
+      expect(fromVisitor.replace(/^error: \[[\s\S]*$/, "error: invalid input"), `step ${n}`).toBe(fromDb.replace(/^error: \[[\s\S]*$/, "error: invalid input"));
+      outcomes.push(fromDb);
       expect(view(visitorLedger(base, visitor).transactions), `step ${n}`).toEqual(view((await loadLedger(h.db)).transactions));
       const dbList = (await listCorrections(h.db, 50)).map((c) => [c.id, c.summary, c.undoneAt !== null]);
       expect(visitorCorrections(visitor, 50).map((c) => [c.id, c.summary, c.undoneAt !== null]), `step ${n}`).toEqual(dbList);
@@ -113,7 +121,25 @@ describe("a visitor's view follows the database version exactly", () => {
     expect(visitor.annotations.size).toBe(0);
     expect(visitor.links.size).toBe(0);
     expect(visitor.rules).toEqual([]);
-    // The transfer steps did what their comments say, so the comparison covered each refusal.
+    // The transfer steps were refused for the reasons their comments give, not merely refused alike.
+    const laterFirst = "error: a later correction changed the same transactions; undo that one first";
+    expect(outcomes.slice(13).map((o) => (o.startsWith("error: [") ? "error: invalid input" : o))).toEqual([
+      "error: this pair has changed; reload the page",
+      "ok",
+      "error: this transaction is not part of a transfer",
+      "ok",
+      laterFirst,
+      "error: one of these is already part of a transfer",
+      "ok",
+      laterFirst,
+      "error: a transfer is money out of one account and into another",
+      "error: transaction not found",
+      "error: invalid input",
+      "error: invalid input",
+      "ok",
+      "ok",
+      "ok",
+    ]);
     expect(visitorCorrections(visitor, 50).filter((c) => c.summary.startsWith("Not a transfer") || c.summary.startsWith("Linked as")).map((c) => c.id)).toEqual([7, 6, 5]);
   });
 

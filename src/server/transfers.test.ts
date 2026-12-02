@@ -101,10 +101,13 @@ describe("a wrong transfer pairing can be corrected", () => {
     const cardIn = await find(CARD_IN);
 
     // Asked from the card side, to show either side of the pair will do.
-    const { correctionId } = await unlinkTransfer(h.db, { transactionId: cardIn.id });
+    const { correctionId } = await unlinkTransfer(h.db, { transactionId: cardIn.id, withTransactionId: loan.id });
     expect(await find(LOAN, "2026-05-04")).toMatchObject({ transferKind: null, transferWith: null });
     expect(await find(CARD_IN)).toMatchObject({ transferKind: null, transferWith: null });
     expect((await may()).spendingCents).toBe(70_000);
+    // Across every account the total has not moved yet: until the card credit finds its real other side
+    // (the next import, or a link by hand), it is an unnamed credit on a card, which reads as a refund.
+    expect(computeCashflow(await txs(), accts, ["2026-05"])[0]!.spendingCents).toBe(35_000);
     expect((await loanSeries())?.occurrences.map((o) => o.date)).toEqual(["2026-03-03", "2026-04-03", "2026-05-04", "2026-06-03"]);
     expect(await exclusions()).toEqual([{ outTransactionId: loan.id, inTransactionId: cardIn.id }]);
     expect((await listCorrections(h.db))[0]).toMatchObject({ id: correctionId, summary: `Not a transfer: ${LOAN} and ${CARD_IN}`, undoneAt: null });
@@ -122,7 +125,7 @@ describe("a wrong transfer pairing can be corrected", () => {
     const loan = await find(LOAN, "2026-05-04");
     const cardIn = await find(CARD_IN);
     const cardOut = await find(CARD_OUT);
-    const { correctionId } = await unlinkTransfer(h.db, { transactionId: loan.id });
+    const { correctionId } = await unlinkTransfer(h.db, { transactionId: loan.id, withTransactionId: cardIn.id });
 
     const result = await ingest(h.db, { transactions: [t("chk", "2026-06-20", -1_250, "CORNER SHOP")] }, provider);
     expect(result.transfersLinked).toBe(1);
@@ -144,9 +147,21 @@ describe("a wrong transfer pairing can be corrected", () => {
 
   it("refuses a transaction that is not part of a transfer, and input carrying anything else", async () => {
     const loan = await find(LOAN, "2026-03-03");
-    expect(await refusal(unlinkTransfer(h.db, { transactionId: loan.id }))).toBe("this transaction is not part of a transfer");
-    expect(await refusal(unlinkTransfer(h.db, { transactionId: 999_999 }))).toBe("this transaction is not part of a transfer");
-    await expect(unlinkTransfer(h.db, { transactionId: loan.id, amountCents: 1 } as never)).rejects.toThrow();
+    const cardIn = await find(CARD_IN);
+    const cardOut = await find(CARD_OUT);
+    const unlink = (transactionId: number, withTransactionId: number) => unlinkTransfer(h.db, { transactionId, withTransactionId });
+    expect(await refusal(unlink(loan.id, cardIn.id))).toBe("this transaction is not part of a transfer");
+    expect(await refusal(unlink(999_999, cardIn.id))).toBe("this transaction is not part of a transfer");
+    // A page still showing the old pairing: the card credit is paired with the real payment now, and that pair is left alone.
+    const may5 = await find(LOAN, "2026-05-04");
+    expect(await refusal(unlink(cardIn.id, may5.id))).toBe("this pair has changed; reload the page");
+    expect(await refusal(unlink(cardIn.id, cardIn.id))).toBe("this pair has changed; reload the page");
+    expect(await find(CARD_IN)).toMatchObject({ transferKind: "card_payment", transferWith: cardOut.id });
+    // An id no row could have, and anything that is not an id, is refused before the database is asked.
+    await expect(unlink(3_000_000_000, cardIn.id)).rejects.toThrow(/too_big|2147483647/i);
+    await expect(linkTransfer(h.db, { transactionId: loan.id, otherTransactionId: 3_000_000_000 })).rejects.toThrow(/too_big|2147483647/i);
+    await expect(unlinkTransfer(h.db, { transactionId: cardIn.id, withTransactionId: cardOut.id, amountCents: 1 } as never)).rejects.toThrow();
+    expect(await find(CARD_IN)).toMatchObject({ transferWith: cardOut.id });
   });
 });
 
@@ -180,14 +195,14 @@ describe("two transactions the matcher missed can be linked", () => {
     const inn = await find(WIRE_IN);
     const later = "a later correction changed the same transactions; undo that one first";
     const linked = await linkTransfer(h.db, { transactionId: out.id, otherTransactionId: inn.id });
-    const unlinked = await unlinkTransfer(h.db, { transactionId: out.id });
+    const unlinked = await unlinkTransfer(h.db, { transactionId: out.id, withTransactionId: inn.id });
     expect(await refusal(undoCorrection(h.db, linked.correctionId))).toBe(later);
 
     // Linked by hand again and unlinked again. Both sides are free, yet the first
     // "not a transfer" must not be undone while the second still stands: that
     // would link the pair and drop the exclusion under it.
     const relinked = await linkTransfer(h.db, { transactionId: out.id, otherTransactionId: inn.id });
-    const unlinkedAgain = await unlinkTransfer(h.db, { transactionId: inn.id });
+    const unlinkedAgain = await unlinkTransfer(h.db, { transactionId: inn.id, withTransactionId: out.id });
     const state = async () => [await links(), await exclusions()];
     const before = await state();
     expect(await refusal(undoCorrection(h.db, unlinked.correctionId))).toBe(later);
@@ -208,8 +223,8 @@ describe("two transactions the matcher missed can be linked", () => {
     const inn = await find(WIRE_IN);
     const pair = { transactionId: out.id, otherTransactionId: inn.id };
     const excluded = async () => (await exclusions()).some((e) => e.outTransactionId === out.id && e.inTransactionId === inn.id);
-    const first = [await linkTransfer(h.db, pair), await unlinkTransfer(h.db, { transactionId: out.id })];
-    const second = [await linkTransfer(h.db, pair), await unlinkTransfer(h.db, { transactionId: inn.id })];
+    const first = [await linkTransfer(h.db, pair), await unlinkTransfer(h.db, { transactionId: out.id, withTransactionId: inn.id })];
+    const second = [await linkTransfer(h.db, pair), await unlinkTransfer(h.db, { transactionId: inn.id, withTransactionId: out.id })];
     expect(await excluded()).toBe(true);
     await undoCorrection(h.db, second[1]!.correctionId);
     await undoCorrection(h.db, second[0]!.correctionId);
@@ -241,7 +256,7 @@ describe("two transactions the matcher missed can be linked", () => {
 
 describe("the rules behind both", () => {
   const kindOf = (id: string): AccountKind => (id === "chk" || id === "sav" ? "deposit" : id === "card" ? "card" : id === "brk" ? "investment" : "other");
-  const c = (id: number, accountId: string, postedOn: string, amountCents: number, transferKind: string | null = null) => ({ id, accountId, postedOn, amountCents, transferKind });
+  const c = (id: number, accountId: string, postedOn: string, amountCents: number, transferKind: string | null = null, categoryId: string | null = null) => ({ id, accountId, postedOn, amountCents, transferKind, categoryId });
 
   it("matching skips an excluded pair but still pairs either side with something else", () => {
     const candidates = [c(1, "chk", "2026-05-04", -35_000), c(2, "chk", "2026-05-02", -35_000), c(3, "card", "2026-05-05", 35_000)];
@@ -254,6 +269,8 @@ describe("the rules behind both", () => {
     expect(pairByHand(c(2, "brk", "2026-03-01", 500), c(1, "chk", "2026-01-01", -500), kindOf)).toEqual({ outTransactionId: 1, inTransactionId: 2, kind: "contribution" });
     expect(pairByHand(c(1, "chk", "2026-01-01", -500), c(2, "sav", "2026-01-01", -500), kindOf)).toBe("a transfer is money out of one account and into another");
     expect(pairByHand(c(1, "chk", "2026-01-01", -500), c(2, "loan", "2026-01-01", 500), kindOf)).toBe("only bank, card and investment accounts take part in transfers");
+    // A card purchase and a reimbursement of the same amount are not a transfer, as in matching.
+    expect(pairByHand(c(1, "card", "2026-01-01", -500), c(2, "chk", "2026-01-03", 500), kindOf)).toBe("money leaving a card is a purchase, not a transfer");
   });
 
   it("offers as the other side only unlinked transactions of the same amount the other way, in another account, within a month, nearest first", () => {
@@ -267,8 +284,14 @@ describe("the rules behind both", () => {
       c(6, "sav", "2026-06-02", 20_001), // not the same amount
       c(7, "sav", "2026-07-15", 20_000), // more than a month away
       c(8, "sav", "2026-06-02", -20_000), // the same direction
+      c(9, "sav", "2026-06-01", 20_000, null, "salary"), // already named as income
+      c(10, "sav", "2026-06-12", 20_000, null, "transfer"), // named as a transfer: still offered
     ];
-    expect(linkCandidates(tx, all, kindOf).map((o) => o.id)).toEqual([3, 2]);
+    expect(linkCandidates(tx, all, kindOf).map((o) => o.id)).toEqual([3, 2, 10]);
     expect(linkCandidates({ ...tx, transferKind: "transfer" }, all, kindOf)).toEqual([]);
+    expect(linkCandidates({ ...tx, categoryId: "groceries" }, all, kindOf)).toEqual([]);
+    // Every one offered is a pair the server accepts; a card purchase is offered nothing.
+    for (const o of linkCandidates(tx, all, kindOf)) expect(typeof pairByHand(tx, o, kindOf)).toBe("object");
+    expect(linkCandidates(c(20, "card", "2026-06-01", -20_000), all, kindOf)).toEqual([]);
   });
 });

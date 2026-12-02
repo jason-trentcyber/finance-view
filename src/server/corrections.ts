@@ -120,7 +120,8 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
  */
 export async function undoCorrection(db: Db, correctionId: number, provider: NamingProvider = defaultNamingProvider()) {
   const renamed = await db.transaction(async (tx) => {
-    const [c] = await tx.select().from(corrections).where(eq(corrections.id, correctionId));
+    // Locked, so two undos of one correction at once cannot both act on it.
+    const [c] = await tx.select().from(corrections).where(eq(corrections.id, correctionId)).for("update");
     if (!c) throw new CorrectionError("correction not found");
     if (c.undoneAt) throw new CorrectionError("already undone");
     if (c.transferChange) {

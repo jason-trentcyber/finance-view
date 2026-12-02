@@ -58,9 +58,10 @@ export async function correctAction(input: CorrectionInput): Promise<Result<{ co
 }
 
 /** Says the pair this transaction belongs to is not a transfer. */
-export async function unlinkTransferAction(transactionId: number): Promise<Result<{ correctionId: number }>> {
+export async function unlinkTransferAction(transactionId: number, withTransactionId: number): Promise<Result<{ correctionId: number }>> {
   try {
-    const r = isDemo() ? await asVisitor((base, state) => unlinkForVisitor(base, state, { transactionId })) : await unlinkTransfer(await getDb(), { transactionId });
+    const input = { transactionId, withTransactionId };
+    const r = isDemo() ? await asVisitor((base, state) => unlinkForVisitor(base, state, input)) : await unlinkTransfer(await getDb(), input);
     revalidatePath("/", "layout");
     return { ok: true, value: { correctionId: r.correctionId } };
   } catch (e) {

@@ -15,8 +15,11 @@ import { CorrectionError } from "./errors";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-export const unlinkInput = z.object({ transactionId: z.number().int().positive() }).strict();
-export const linkInput = z.object({ transactionId: z.number().int().positive(), otherTransactionId: z.number().int().positive() }).strict();
+/** A transaction id as the database holds it, so an id no row could have is refused the same way everywhere. */
+const id = z.number().int().positive().max(2_147_483_647);
+/** `withTransactionId` is the other side the person was looking at, so a stale page cannot unlink a different pair. */
+export const unlinkInput = z.object({ transactionId: id, withTransactionId: id }).strict();
+export const linkInput = z.object({ transactionId: id, otherTransactionId: id }).strict();
 
 export type UnlinkInput = z.input<typeof unlinkInput>;
 export type LinkInput = z.input<typeof linkInput>;
@@ -51,12 +54,17 @@ function linksTouching(tx: Tx, ids: readonly number[]) {
  * still be paired with something else, by the matcher or by hand.
  */
 export async function unlinkTransfer(db: Db, raw: UnlinkInput) {
-  const { transactionId } = unlinkInput.parse(raw);
+  const { transactionId, withTransactionId } = unlinkInput.parse(raw);
   return db.transaction(async (tx) => {
     const [link] = await linksTouching(tx, [transactionId]);
     if (!link) throw new CorrectionError("this transaction is not part of a transfer");
     const pair = { outTransactionId: link.outTransactionId, inTransactionId: link.inTransactionId };
-    await tx.delete(transferLinks).where(eq(transferLinks.id, link.id));
+    if (![pair.outTransactionId, pair.inTransactionId].includes(withTransactionId) || withTransactionId === transactionId) {
+      throw new CorrectionError("this pair has changed; reload the page");
+    }
+    // Two requests at once: the second finds the link already gone and must not record a correction.
+    const removed = await tx.delete(transferLinks).where(eq(transferLinks.id, link.id)).returning();
+    if (!removed.length) throw new CorrectionError("this transaction is not part of a transfer");
     const added = await tx.insert(transferExclusions).values(pair).onConflictDoNothing().returning();
     const change: TransferChange = { action: "unlink", ...pair, kind: link.kind, excludedBefore: added.length === 0 };
     const [correction] = await tx
