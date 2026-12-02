@@ -1,0 +1,124 @@
+import { and, eq, inArray, or } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "@/db/client";
+import { accounts, bankTransactions, corrections, transferExclusions, transferLinks, type TransferChange } from "@/db/schema";
+import { accountKind, pairByHand } from "@/ingest/transfers";
+import { CorrectionError } from "./errors";
+
+/*
+ * Corrections to which transactions are a move between the household's own
+ * accounts. A person can say a linked pair is not a transfer, and can link two
+ * transactions the matcher missed. Both are recorded as corrections, so they
+ * show in the same list and undo the same way. Neither touches the bank's
+ * record: only transfer_links and transfer_exclusions change.
+ */
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+export const unlinkInput = z.object({ transactionId: z.number().int().positive() }).strict();
+export const linkInput = z.object({ transactionId: z.number().int().positive(), otherTransactionId: z.number().int().positive() }).strict();
+
+export type UnlinkInput = z.input<typeof unlinkInput>;
+export type LinkInput = z.input<typeof linkInput>;
+
+const LABEL = { transfer: "an own-account transfer", card_payment: "a card payment", contribution: "a contribution" } as const;
+
+/** The wording of a transfer correction in the corrections list. Shared with the demo so both read the same. */
+export function transferSummary(change: Pick<TransferChange, "action" | "kind">, outDescription: string, inDescription: string): string {
+  return change.action === "unlink" ? `Not a transfer: ${outDescription} and ${inDescription}` : `Linked as ${LABEL[change.kind]}: ${outDescription} and ${inDescription}`;
+}
+
+async function descriptions(tx: Tx, outId: number, inId: number) {
+  const rows = await tx
+    .select({ id: bankTransactions.id, description: bankTransactions.originalDescription })
+    .from(bankTransactions)
+    .where(inArray(bankTransactions.id, [outId, inId]));
+  const of = (id: number) => rows.find((r) => r.id === id)?.description ?? "";
+  return [of(outId), of(inId)] as const;
+}
+
+function linksTouching(tx: Tx, ids: readonly number[]) {
+  return tx
+    .select()
+    .from(transferLinks)
+    .where(or(inArray(transferLinks.outTransactionId, [...ids]), inArray(transferLinks.inTransactionId, [...ids])));
+}
+
+/**
+ * Says the pair this transaction belongs to is not a transfer. The link is
+ * removed, so both sides count in cashflow by their own categories again, and
+ * the pair is remembered so matching never links it again. Either side may
+ * still be paired with something else, by the matcher or by hand.
+ */
+export async function unlinkTransfer(db: Db, raw: UnlinkInput) {
+  const { transactionId } = unlinkInput.parse(raw);
+  return db.transaction(async (tx) => {
+    const [link] = await linksTouching(tx, [transactionId]);
+    if (!link) throw new CorrectionError("this transaction is not part of a transfer");
+    const pair = { outTransactionId: link.outTransactionId, inTransactionId: link.inTransactionId };
+    await tx.delete(transferLinks).where(eq(transferLinks.id, link.id));
+    const added = await tx.insert(transferExclusions).values(pair).onConflictDoNothing().returning();
+    const change: TransferChange = { action: "unlink", ...pair, kind: link.kind, excludedBefore: added.length === 0 };
+    const [correction] = await tx
+      .insert(corrections)
+      .values({ summary: transferSummary(change, ...(await descriptions(tx, pair.outTransactionId, pair.inTransactionId))), transferChange: change })
+      .returning();
+    return { correctionId: correction!.id };
+  });
+}
+
+/**
+ * Links two transactions as one move of money between the household's own
+ * accounts. The two must be equal and opposite, in different accounts, and
+ * neither already part of a transfer.
+ */
+export async function linkTransfer(db: Db, raw: LinkInput) {
+  const { transactionId, otherTransactionId } = linkInput.parse(raw);
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: bankTransactions.id, accountId: bankTransactions.accountId, amountCents: bankTransactions.amountCents, type: accounts.type })
+      .from(bankTransactions)
+      .innerJoin(accounts, eq(accounts.id, bankTransactions.accountId))
+      .where(inArray(bankTransactions.id, [transactionId, otherTransactionId]));
+    const a = rows.find((r) => r.id === transactionId);
+    const b = rows.find((r) => r.id === otherTransactionId);
+    if (!a || !b) throw new CorrectionError("transaction not found");
+    if ((await linksTouching(tx, [a.id, b.id])).length) throw new CorrectionError("one of these is already part of a transfer");
+    const types = new Map(rows.map((r) => [r.accountId, r.type]));
+    const pair = pairByHand(a, b, (id) => accountKind(types.get(id) ?? ""));
+    if (typeof pair === "string") throw new CorrectionError(pair);
+    await tx.insert(transferLinks).values(pair);
+    const change: TransferChange = { action: "link", ...pair };
+    const [correction] = await tx
+      .insert(corrections)
+      .values({ summary: transferSummary(change, ...(await descriptions(tx, pair.outTransactionId, pair.inTransactionId))), transferChange: change })
+      .returning();
+    return { correctionId: correction!.id, kind: pair.kind };
+  });
+}
+
+/**
+ * Reverses a transfer correction inside undoCorrection's transaction. An
+ * unlink is undone only while both sides are still free, and a link only
+ * while it still stands, so undo never overwrites a later change.
+ */
+export async function undoTransferChange(tx: Tx, change: TransferChange) {
+  const pair = { outTransactionId: change.outTransactionId, inTransactionId: change.inTransactionId };
+  if (change.action === "unlink") {
+    if ((await linksTouching(tx, [pair.outTransactionId, pair.inTransactionId])).length) {
+      throw new CorrectionError("one of these transactions is part of a transfer again; undo that first");
+    }
+    await tx.insert(transferLinks).values({ ...pair, kind: change.kind });
+    if (!change.excludedBefore) {
+      await tx
+        .delete(transferExclusions)
+        .where(and(eq(transferExclusions.outTransactionId, pair.outTransactionId), eq(transferExclusions.inTransactionId, pair.inTransactionId)));
+    }
+    return;
+  }
+  const removed = await tx
+    .delete(transferLinks)
+    .where(and(eq(transferLinks.outTransactionId, pair.outTransactionId), eq(transferLinks.inTransactionId, pair.inTransactionId)))
+    .returning();
+  if (!removed.length) throw new CorrectionError("this pair is no longer linked; undo the later change first");
+}

@@ -7,14 +7,17 @@ import { correctTransaction, listCorrections, undoCorrection, type CorrectionInp
 import { loadLedger } from "@/server/ledger";
 import { getRecurring, setRecurringDecision } from "@/server/recurring";
 import { getDashboardConfig, saveDashboardConfig } from "@/server/settings";
+import { linkTransfer, unlinkTransfer } from "@/server/transfers";
 import { seedSynthetic } from "@/synthetic/seed";
 import {
   correctForVisitor,
   decideForVisitor,
+  linkForVisitor,
   loadBaseSnapshot,
   newVisitorState,
   saveConfigForVisitor,
   undoForVisitor,
+  unlinkForVisitor,
   visitorConfig,
   visitorCorrections,
   visitorLedger,
@@ -33,8 +36,8 @@ beforeAll(async () => {
 });
 afterAll(async () => h.close());
 
-const view = (txs: { id: number; readableName: string | null; categoryId: string | null; status: string | null }[]) =>
-  txs.map((t) => `${t.id}|${t.readableName}|${t.categoryId}|${t.status}`);
+const view = (txs: { id: number; readableName: string | null; categoryId: string | null; status: string | null; transferKind: string | null; transferWith: number | null }[]) =>
+  txs.map((t) => `${t.id}|${t.readableName}|${t.categoryId}|${t.status}|${t.transferKind}|${t.transferWith}`);
 const idOf = (description: string, nth = 0) => base.ledger.transactions.filter((t) => t.originalDescription === description)[nth]!.id;
 
 async function outcome(p: Promise<unknown> | (() => unknown)) {
@@ -47,13 +50,16 @@ async function outcome(p: Promise<unknown> | (() => unknown)) {
 }
 
 describe("a visitor's view follows the database version exactly", () => {
-  it("the same corrections, rules, undos and refusals give the same names, categories, statuses and correction list", async () => {
+  it("the same corrections, rules, transfer changes, undos and refusals give the same names, categories, statuses, transfer pairs and correction list", async () => {
     const visitor = newVisitorState("parity", 0);
     const provider = new FakeNamingProvider();
     const cafe1 = idOf("CORNER BEAN CAFE", 0);
     const cafe2 = idOf("CORNER BEAN CAFE", 1);
     const stall = idOf("SQ *MRKT STALL 7");
-    const steps: ({ correct: CorrectionInput } | { undo: number })[] = [
+    // One card payment: the debit from checking and the credit it was paired with on the card.
+    const payOut = base.ledger.transactions.find((t) => t.transferKind === "card_payment" && t.amountCents < 0)!;
+    const payIn = payOut.transferWith!;
+    const steps: ({ correct: CorrectionInput } | { undo: number } | { unlink: number } | { link: [number, number] })[] = [
       { correct: { transactionId: cafe1, readableName: "Corner Bean", categoryId: "dining" } },
       { correct: { transactionId: stall, readableName: "Market stall", categoryId: "groceries", rule: { pattern: "SQ MRKT STALL", match: "contains" } } },
       // A rule that skips the hand-named cafe1.
@@ -68,6 +74,18 @@ describe("a visitor's view follows the database version exactly", () => {
       { undo: 1 },
       { undo: 3 },
       { undo: 77 }, // refused: not found
+      { unlink: payOut.id }, // correction 5
+      { unlink: payOut.id }, // refused: no longer part of a transfer
+      { link: [payIn, payOut.id] }, // correction 6, the same pair by hand
+      { undo: 5 }, // refused: both are part of a transfer again
+      { link: [payOut.id, payIn] }, // refused: already part of a transfer
+      { unlink: payIn }, // correction 7, asked from the other side
+      { undo: 6 }, // refused: no longer linked
+      { link: [payOut.id, cafe1] }, // refused: not one move of money
+      { link: [payOut.id, 999_999] }, // refused: not found
+      { undo: 7 },
+      { undo: 6 },
+      { undo: 5 },
     ];
 
     let n = 0;
@@ -76,7 +94,14 @@ describe("a visitor's view follows the database version exactly", () => {
       const [fromDb, fromVisitor] =
         "correct" in step
           ? [await outcome(correctTransaction(h.db, step.correct)), await outcome(() => correctForVisitor(base, visitor, step.correct))]
-          : [await outcome(undoCorrection(h.db, step.undo, provider)), await outcome(undoForVisitor(base, visitor, step.undo, provider))];
+          : "unlink" in step
+            ? [await outcome(unlinkTransfer(h.db, { transactionId: step.unlink })), await outcome(() => unlinkForVisitor(base, visitor, { transactionId: step.unlink }))]
+            : "link" in step
+              ? [
+                  await outcome(linkTransfer(h.db, { transactionId: step.link[0], otherTransactionId: step.link[1] })),
+                  await outcome(() => linkForVisitor(base, visitor, { transactionId: step.link[0], otherTransactionId: step.link[1] })),
+                ]
+              : [await outcome(undoCorrection(h.db, step.undo, provider)), await outcome(undoForVisitor(base, visitor, step.undo, provider))];
       expect(fromVisitor, `step ${n}`).toBe(fromDb);
       expect(view(visitorLedger(base, visitor).transactions), `step ${n}`).toEqual(view((await loadLedger(h.db)).transactions));
       const dbList = (await listCorrections(h.db, 50)).map((c) => [c.id, c.summary, c.undoneAt !== null]);
@@ -86,7 +111,10 @@ describe("a visitor's view follows the database version exactly", () => {
     expect(n).toBe(steps.length);
     // After undoing everything the visitor holds no annotation overrides at all.
     expect(visitor.annotations.size).toBe(0);
+    expect(visitor.links.size).toBe(0);
     expect(visitor.rules).toEqual([]);
+    // The transfer steps did what their comments say, so the comparison covered each refusal.
+    expect(visitorCorrections(visitor, 50).filter((c) => c.summary.startsWith("Not a transfer") || c.summary.startsWith("Linked as")).map((c) => c.id)).toEqual([7, 6, 5]);
   });
 
   it("recurring decisions and dashboard configuration match too", async () => {

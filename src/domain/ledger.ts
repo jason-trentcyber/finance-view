@@ -34,6 +34,8 @@ export interface LedgerTransaction {
   status: "rule" | "manual" | "provider" | "needs_review" | null;
   /** Set when this transaction is one side of a move between the household's own accounts. */
   transferKind: "transfer" | "card_payment" | "contribution" | null;
+  /** The transaction on the other side of that move, or null. */
+  transferWith: number | null;
 }
 
 export interface LedgerBalance {

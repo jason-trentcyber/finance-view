@@ -43,3 +43,42 @@ test("a correction with a rule names the transaction and leaves the queue; undo 
   await page.goto("/review");
   await expect(page.getByTestId("transaction")).toHaveCount(5);
 });
+
+// Issue #5: a wrong transfer pairing can be corrected, and a missed one made.
+test("a card payment can be marked as not a transfer and linked again by hand; undoing both puts the pair back", async ({ page }) => {
+  await page.goto("/transactions?q=SUMMIT+CARD+SVCS+ONLINE+PMT");
+  // The newest payment has not reached the card yet, so it has no pair; the one before it does.
+  const payment = page.getByTestId("transaction").nth(1);
+  const amount = await payment.locator(".tabular-nums").first().innerText();
+  const dialog = page.getByRole("dialog");
+  const recent = page.getByTestId("recent-corrections");
+
+  await payment.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-pair")).toContainText("Card payment, paired with Card payment received (Travel card");
+  await dialog.getByTestId("unlink-transfer").click();
+  await expect(dialog).toBeHidden();
+  await expect(recent).toContainText("Not a transfer: SUMMIT CARD SVCS ONLINE PMT and ONLINE PAYMENT RECEIVED");
+
+  // No longer paired, so the dialog offers the other side to link by hand.
+  await payment.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-pair")).toHaveCount(0);
+  const candidate = dialog.getByTestId("transfer-candidates").getByRole("listitem").filter({ hasText: "Travel card" });
+  await expect(candidate).toHaveCount(1);
+  await candidate.getByTestId("link-transfer").click();
+  await expect(dialog).toBeHidden();
+  await expect(recent).toContainText("Linked as a card payment: SUMMIT CARD SVCS ONLINE PMT and ONLINE PAYMENT RECEIVED");
+
+  // Undo the link, then the unlink: the original pair is back, and the bank's amount never moved.
+  const linked = recent.getByRole("listitem").filter({ hasText: "Linked as a card payment" });
+  const unlinked = recent.getByRole("listitem").filter({ hasText: "Not a transfer" });
+  await linked.getByRole("button", { name: "Undo" }).click();
+  await expect(linked).toContainText("undone");
+  await payment.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-candidates")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await unlinked.getByRole("button", { name: "Undo" }).click();
+  await expect(unlinked).toContainText("undone");
+  await payment.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-pair")).toContainText("Travel card");
+  await expect(payment.locator(".tabular-nums").first()).toHaveText(amount);
+});

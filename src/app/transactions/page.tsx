@@ -48,7 +48,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       <p className="mb-2 text-sm text-muted-foreground">
         {matching.length} transactions{q ? ` matching “${q}”` : ""}. Names and categories can be corrected; the bank&apos;s description, amount and date cannot.
       </p>
-      <TransactionList transactions={shown} accounts={ledger.accounts} />
+      <TransactionList transactions={shown} accounts={ledger.accounts} all={ledger.transactions} />
       <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">
         {page > 1 ? <Link href={href(page - 1)}>← Newer</Link> : <span />}
         <span className="text-muted-foreground">

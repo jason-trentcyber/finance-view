@@ -157,6 +157,33 @@ export const transferLinks = pgTable(
   ],
 );
 
+/**
+ * Pairs a person said are not a transfer. Matching never links one again, so
+ * the choice survives every later import.
+ */
+export const transferExclusions = pgTable(
+  "transfer_exclusions",
+  {
+    outTransactionId: integer("out_transaction_id")
+      .notNull()
+      .references(() => bankTransactions.id),
+    inTransactionId: integer("in_transaction_id")
+      .notNull()
+      .references(() => bankTransactions.id),
+  },
+  (t) => [primaryKey({ columns: [t.outTransactionId, t.inTransactionId] })],
+);
+
+/** What a correction did to a transfer pair, kept so undo can reverse it exactly. */
+export interface TransferChange {
+  action: "unlink" | "link";
+  outTransactionId: number;
+  inTransactionId: number;
+  kind: "transfer" | "card_payment" | "contribution";
+  /** For an unlink: the pair was already excluded from matching, so undo leaves that exclusion in place. */
+  excludedBefore?: boolean;
+}
+
 /** A correction a person made, with enough recorded to undo it exactly. */
 export const corrections = pgTable("corrections", {
   id: serial("id").primaryKey(),
@@ -165,6 +192,8 @@ export const corrections = pgTable("corrections", {
   ruleId: integer("rule_id"),
   /** The full rule row created by this correction, kept so undo can confirm what it removes. */
   ruleSnapshot: jsonb("rule_snapshot"),
+  /** Set when the correction unlinked or linked a transfer pair instead of naming transactions. */
+  transferChange: jsonb("transfer_change").$type<TransferChange>(),
   undoneAt: timestamp("undone_at", { withTimezone: true }),
 });
 

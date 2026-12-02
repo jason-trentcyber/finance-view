@@ -33,10 +33,13 @@ export const TRANSFER_WINDOW_DAYS = 5;
  * - A card purchase is never the outgoing side, so a purchase on one card and
  *   a refund on another cannot be mistaken for a transfer.
  * - Each transaction is used at most once.
+ * - A pair a person has said is not a transfer (`excluded`) is never linked
+ *   again; either side may still pair with something else.
  */
 export function matchTransfers(
   candidates: readonly TransferCandidate[],
   kindOf: (accountId: string) => AccountKind,
+  excluded: (outTransactionId: number, inTransactionId: number) => boolean = () => false,
 ): TransferPair[] {
   const eligible = candidates.filter((t) => !t.categoryKind || t.categoryKind === "transfer");
   const outs = eligible.filter((t) => t.amountCents < 0 && kindOf(t.accountId) === "deposit");
@@ -45,6 +48,7 @@ export function matchTransfers(
   for (const out of outs) {
     for (const inn of ins) {
       if (inn.accountId === out.accountId || inn.amountCents !== -out.amountCents) continue;
+      if (excluded(out.id, inn.id)) continue;
       const gap = daysBetween(out.postedOn, inn.postedOn);
       if (gap >= 0 && gap <= TRANSFER_WINDOW_DAYS) options.push({ out, inn, gap });
     }
@@ -56,14 +60,56 @@ export function matchTransfers(
     if (used.has(out.id) || used.has(inn.id)) continue;
     used.add(out.id);
     used.add(inn.id);
-    const destination = kindOf(inn.accountId);
-    pairs.push({
-      outTransactionId: out.id,
-      inTransactionId: inn.id,
-      kind: destination === "card" ? "card_payment" : destination === "investment" ? "contribution" : "transfer",
-    });
+    pairs.push({ outTransactionId: out.id, inTransactionId: inn.id, kind: kindOfTransfer(kindOf(inn.accountId)) });
   }
   return pairs.sort((a, b) => a.outTransactionId - b.outTransactionId);
+}
+
+function kindOfTransfer(destination: AccountKind): TransferPair["kind"] {
+  return destination === "card" ? "card_payment" : destination === "investment" ? "contribution" : "transfer";
+}
+
+type Side = Pick<TransferCandidate, "id" | "accountId" | "amountCents">;
+
+/**
+ * The pair a person makes by linking two transactions the matcher missed, or
+ * the reason the two cannot be one move of money. Dates are the person's
+ * call, which is the point: the matcher only looks a few days ahead. The
+ * amounts must still be equal and opposite, or the difference would vanish
+ * from cashflow.
+ */
+export function pairByHand(a: Side, b: Side, kindOf: (accountId: string) => AccountKind): TransferPair | string {
+  if (a.id === b.id) return "a transaction cannot be paired with itself";
+  if (a.accountId === b.accountId) return "both transactions are in the same account";
+  if (kindOf(a.accountId) === "other" || kindOf(b.accountId) === "other") return "only bank, card and investment accounts take part in transfers";
+  const [out, inn] = a.amountCents < 0 ? [a, b] : [b, a];
+  if (!(out.amountCents < 0 && inn.amountCents > 0)) return "a transfer is money out of one account and into another";
+  if (inn.amountCents !== -out.amountCents) return "the two amounts are not the same";
+  return { outTransactionId: out.id, inTransactionId: inn.id, kind: kindOfTransfer(kindOf(inn.accountId)) };
+}
+
+/** How far either side of a transaction to look for its other half when a person links by hand. */
+export const HAND_LINK_WINDOW_DAYS = 31;
+
+/**
+ * The transactions a person could link to `tx` as its other half: not yet
+ * part of a transfer, the same amount the other way, in another account,
+ * within a month either side. Nearest date first.
+ */
+export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKind: string | null }>(
+  tx: T,
+  all: readonly T[],
+  kindOf: (accountId: string) => AccountKind,
+  limit = 5,
+): T[] {
+  if (tx.transferKind) return [];
+  return all
+    .filter((o) => !o.transferKind && o.amountCents === -tx.amountCents && typeof pairByHand(tx, o, kindOf) !== "string")
+    .map((o) => ({ o, gap: Math.abs(daysBetween(tx.postedOn, o.postedOn)) }))
+    .filter((c) => c.gap <= HAND_LINK_WINDOW_DAYS)
+    .sort((x, y) => x.gap - y.gap || x.o.id - y.o.id)
+    .slice(0, limit)
+    .map((c) => c.o);
 }
 
 export function accountKind(type: string): AccountKind {
