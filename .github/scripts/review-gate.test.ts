@@ -30,6 +30,11 @@ describe("review gate", () => {
     expect(gate(fork({ action: "labeled", label: "review:ok ", labels: [] })).review).toBe(false);
   });
 
+  it("reads the label as GitHub does, without regard to case, so a renamed label cannot cancel a review and then not run one", () => {
+    expect(gate(fork({ action: "labeled", label: "Review:OK", labels: ["Review:OK"] }))).toEqual({ review: true, clear: true, waiting: false });
+    expect(gate(fork({ action: "synchronize", labels: ["Review:OK"] })).clear).toBe(true);
+  });
+
   it("a pull request whose fork was deleted, or whose origin is unknown, is treated as a fork", () => {
     expect(gate(fork({ headRepo: null })).review).toBe(false);
     expect(gate(fork({ headRepo: undefined })).review).toBe(false);

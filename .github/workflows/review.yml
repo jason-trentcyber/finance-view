@@ -10,9 +10,14 @@ name: Review agent
 # pull_request_target also runs for a fork without anyone approving it, and a review spends the
 # maintainer's model credential. A fork is therefore reviewed only when the maintainer adds the
 # `review:ok` label: one label, one review of the current commit (.github/scripts/review-gate.ts).
+#
+# pull_request_target takes this file from the pull request's base branch, so a branch holding an older
+# or weakened copy would be reviewed by that copy. The model secret therefore lives on the `review`
+# environment, which only main may use: a pull request into any other branch cannot reach it.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
+    branches: [main]
 
 permissions: {}
 
@@ -25,9 +30,11 @@ concurrency:
 jobs:
   review:
     name: Run the review agent
-    if: github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == 'review:ok')
+    if: github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == 'review:ok')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The model secret is on this environment, which only main may use.
+    environment: review
     permissions:
       contents: read
       pull-requests: write
@@ -59,9 +66,17 @@ jobs:
         run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review%3Aok" > /dev/null || echo "::warning::could not remove the review:ok label"
       - name: Mark a fork as waiting for the maintainer
         if: steps.gate.outputs.waiting == 'true'
-        run: >-
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context="Review agent"
-          -f description="Waiting for the maintainer to add the review:ok label" -f target_url="$RUN_URL" > /dev/null
+        # A status belongs to a commit, not to a pull request, and anyone can open a fork pull request from a
+        # commit of this repository. So a result that commit already has is left alone: that code was reviewed.
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "Review agent")][0] | if . == null then "none" else .description // "" end')
+          case "$latest" in
+            none|"Waiting for the maintainer"*)
+              gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context="Review agent" \
+                -f description="Waiting for the maintainer to add the review:ok label" -f target_url="$RUN_URL" > /dev/null ;;
+            *) echo "This commit already has a Review agent status ($latest); left as it is." ;;
+          esac
       - name: Mark the review pending
         if: steps.gate.outputs.review == 'true'
         run: >-
@@ -80,16 +95,18 @@ jobs:
           [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
           [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
           if [ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-            printf '## Review agent: not configured\n\nThe repository has neither an `ANTHROPIC_API_KEY` nor a `CLAUDE_CODE_OAUTH_TOKEN` secret, so no review ran and the check fails closed.\n' | tee "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
+            printf '## Review agent: not configured\n\nThe `review` environment has neither an `ANTHROPIC_API_KEY` nor a `CLAUDE_CODE_OAUTH_TOKEN` secret, so no review ran and the check fails closed. The secret belongs on that environment, limited to `main`, and not on the repository.\n' | tee "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           node .github/scripts/review.ts --pr "$PR" --out "$RUNNER_TEMP/review.md"
       - name: Report the result on the pull request
-        if: always() && steps.review.outcome != 'skipped'
+        if: always() && steps.gate.outputs.review == 'true'
         env:
           OUTCOME: ${{ steps.review.outcome }}
         run: |
           if [ "$OUTCOME" = success ]; then state=success; desc="No confirmed blocking findings"; else state=failure; desc="Blocked, or the review could not run"; fi
+          # The review reads the pull request as it is now. If it moved on while the review ran, this result is not about this commit.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)" != "$HEAD_SHA" ]; then state=failure; desc="The pull request changed during the review"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context="Review agent" \
             -f description="$desc" -f target_url="$RUN_URL" > /dev/null
           marker='<!-- review-agent -->'

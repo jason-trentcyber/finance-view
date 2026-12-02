@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { OPT_IN_LABEL } from "../.github/scripts/review-gate";
 
 // Milestone 2, checks 9, 10 and 11, read from the workflow files themselves.
 
@@ -71,7 +72,9 @@ describe("workflows", () => {
       const review = read("review.yml");
       const steps = review.slice(review.indexOf("\n    steps:")).split(/\n {6}- /).slice(1);
       const gateAt = steps.findIndex((s) => /^\s+id: gate$/m.test(s));
-      const reviewed = "if: steps.gate.outputs.review == 'true'";
+      /** The step's whole `if:` line, so a condition cannot be widened with `||` and still pass. */
+      const condition = (s: string | undefined) => s?.match(/^\s+if: (.+)$/m)?.[1];
+      const named = (name: string) => steps.find((s) => s.startsWith(`name: ${name}`));
 
       it("runs main's gate script before any step that installs or calls the model", () => {
         expect(gateAt).toBeGreaterThan(-1);
@@ -80,18 +83,37 @@ describe("workflows", () => {
         expect(spending.map(({ s }) => s.split("\n")[0])).toEqual(["name: Install Claude Code", "name: Review"]);
         for (const { s, i } of spending) {
           expect(i, s.split("\n")[0]).toBeGreaterThan(gateAt);
-          expect(s, s.split("\n")[0]).toContain(reviewed);
+          expect(condition(s), s.split("\n")[0]).toBe("steps.gate.outputs.review == 'true'");
         }
       });
-      it("reports after a review only, so a fork that is waiting keeps its pending status", () => {
-        const report = steps.find((s) => s.startsWith("name: Report the result"))!;
-        expect(report).toContain("if: always() && steps.review.outcome != 'skipped'");
-        expect(steps.find((s) => s.startsWith("name: Mark a fork as waiting"))).toMatch(/if: steps\.gate\.outputs\.waiting == 'true'\n[\s\S]*state=pending -f context="Review agent"/);
+      it("removes the label when the gate says so", () => {
+        const remove = named("Remove the review:ok label");
+        expect(condition(remove)).toBe("steps.gate.outputs.clear == 'true'");
+        expect(remove).toContain('gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review%3Aok"');
+      });
+      it("reports whenever a review was started, and only then, so no status is left as Reviewing and a waiting fork keeps its own", () => {
+        const report = named("Report the result");
+        expect(condition(report)).toBe("always() && steps.gate.outputs.review == 'true'");
+        // The review reads the pull request by number; a result for a commit the pull request has left is a failure.
+        expect(report).toMatch(/pulls\/\$PR" --jq \.head\.sha\)" != "\$HEAD_SHA" \]; then state=failure/);
+      });
+      it("marks a fork as waiting without overwriting a result its commit already has", () => {
+        const waiting = named("Mark a fork as waiting");
+        expect(condition(waiting)).toBe("steps.gate.outputs.waiting == 'true'");
+        expect(waiting).toContain('commits/$HEAD_SHA/statuses');
+        expect(waiting).toMatch(/case "\$latest" in\n\s+none\|"Waiting for the maintainer"\*\)\n\s+gh api "repos\/\$GITHUB_REPOSITORY\/statuses\/\$HEAD_SHA" -f state=pending -f context="Review agent"/);
+        // Nothing else in the step posts a status.
+        expect(waiting!.match(/statuses\/\$HEAD_SHA" -f/g)).toHaveLength(1);
+      });
+      it("keeps the model secret out of reach of a pull request into any branch but main", () => {
+        expect(review).toMatch(/pull_request_target:\n\s+types: \[opened, synchronize, reopened, ready_for_review, labeled\]\n\s+branches: \[main\]\n/);
+        expect(review).toMatch(/^ {4}environment: review$/m);
       });
       it("is started by a label being added, and another label neither starts a job nor cancels a review", () => {
-        expect(review).toMatch(/types: \[opened, synchronize, reopened, ready_for_review, labeled\]/);
-        expect(review).toContain("(github.event.action != 'labeled' || github.event.label.name == 'review:ok')");
+        expect(review).toContain("    if: github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == 'review:ok')\n");
         expect(review).toMatch(/group: review-\$\{\{ github\.event\.pull_request\.number \}\}\$\{\{ github\.event\.action == 'labeled' && github\.event\.label\.name != 'review:ok' && format\('-other-label-\{0\}', github\.run_id\) \|\| '' \}\}/);
+        // The label is spelled in three places in the workflow and once in the script; they have to agree.
+        expect(new Set(review.match(/review(:|%3A)ok/g)!.map((l) => l.replace("%3A", ":")))).toEqual(new Set([OPT_IN_LABEL]));
       });
     });
   });

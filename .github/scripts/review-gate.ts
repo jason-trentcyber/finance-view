@@ -37,10 +37,12 @@ export interface Gate {
 }
 
 export function gate(i: GateInput): Gate {
-  const present = i.labels.includes(OPT_IN_LABEL);
+  // GitHub compares label names without regard to case, in its own expressions and when it keeps them unique.
+  const isOptIn = (l: string | undefined) => l?.toLowerCase() === OPT_IN_LABEL;
+  const present = i.labels.some(isOptIn);
   if (i.action === "labeled") {
     // Any other label is not a review request, on a fork or on a branch of this repository.
-    if (i.label !== OPT_IN_LABEL) return { review: false, clear: false, waiting: false };
+    if (!isOptIn(i.label)) return { review: false, clear: false, waiting: false };
     return { review: true, clear: true, waiting: false };
   }
   // Anything that is not provably this repository is a fork, a deleted one included.
