@@ -353,6 +353,10 @@ export async function undoForVisitor(base: BaseSnapshot, state: VisitorState, co
   if (c.undoneAt) throw new CorrectionError("already undone");
   if (c.transfer) {
     const { outTransactionId, inTransactionId } = c.transfer;
+    const touches = (t: TransferChange) => [t.outTransactionId, t.inTransactionId].some((id) => id === outTransactionId || id === inTransactionId);
+    if (state.corrections.some((l) => !l.undoneAt && l.id > c.id && l.transfer && touches(l.transfer))) {
+      throw new CorrectionError("a later correction changed the same transactions; undo that one first");
+    }
     if (c.transfer.action === "unlink") {
       if (effectiveLink(base, state, outTransactionId) || effectiveLink(base, state, inTransactionId)) {
         throw new CorrectionError("one of these transactions is part of a transfer again; undo that first");

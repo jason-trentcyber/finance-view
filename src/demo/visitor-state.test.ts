@@ -77,10 +77,10 @@ describe("a visitor's view follows the database version exactly", () => {
       { unlink: payOut.id }, // correction 5
       { unlink: payOut.id }, // refused: no longer part of a transfer
       { link: [payIn, payOut.id] }, // correction 6, the same pair by hand
-      { undo: 5 }, // refused: both are part of a transfer again
+      { undo: 5 }, // refused: correction 6 changed the same transactions
       { link: [payOut.id, payIn] }, // refused: already part of a transfer
       { unlink: payIn }, // correction 7, asked from the other side
-      { undo: 6 }, // refused: no longer linked
+      { undo: 6 }, // refused: correction 7 changed the same transactions
       { link: [payOut.id, cafe1] }, // refused: not one move of money
       { link: [payOut.id, 999_999] }, // refused: not found
       { undo: 7 },

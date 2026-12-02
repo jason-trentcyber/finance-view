@@ -175,12 +175,28 @@ describe("two transactions the matcher missed can be linked", () => {
     expect(await bank()).toEqual(bankBefore);
   });
 
-  it("a link that was unlinked afterwards cannot be undone over that later change", async () => {
+  it("a transfer correction cannot be undone over a later one on the same transactions", async () => {
     const out = await find(WIRE_OUT);
     const inn = await find(WIRE_IN);
+    const later = "a later correction changed the same transactions; undo that one first";
     const linked = await linkTransfer(h.db, { transactionId: out.id, otherTransactionId: inn.id });
     const unlinked = await unlinkTransfer(h.db, { transactionId: out.id });
-    expect(await refusal(undoCorrection(h.db, linked.correctionId))).toBe("this pair is no longer linked; undo the later change first");
+    expect(await refusal(undoCorrection(h.db, linked.correctionId))).toBe(later);
+
+    // Linked by hand again and unlinked again. Both sides are free, yet the first
+    // "not a transfer" must not be undone while the second still stands: that
+    // would link the pair and drop the exclusion under it.
+    const relinked = await linkTransfer(h.db, { transactionId: out.id, otherTransactionId: inn.id });
+    const unlinkedAgain = await unlinkTransfer(h.db, { transactionId: inn.id });
+    const state = async () => [await links(), await exclusions()];
+    const before = await state();
+    expect(await refusal(undoCorrection(h.db, unlinked.correctionId))).toBe(later);
+    expect(await refusal(undoCorrection(h.db, relinked.correctionId))).toBe(later);
+    expect(await state()).toEqual(before);
+    expect(before[1]).toContainEqual({ outTransactionId: out.id, inTransactionId: inn.id });
+
+    await undoCorrection(h.db, unlinkedAgain.correctionId);
+    await undoCorrection(h.db, relinked.correctionId);
     await undoCorrection(h.db, unlinked.correctionId);
     await undoCorrection(h.db, linked.correctionId);
     expect(await find(WIRE_OUT)).toMatchObject({ transferKind: null });

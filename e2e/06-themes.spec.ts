@@ -242,6 +242,13 @@ for (const theme of THEMES) {
       await expect(page.getByRole("dialog")).toBeVisible();
       expect(await axeContrast(page), "correction dialog").toEqual([]);
       expect(await computedContrast(page), "correction dialog").toEqual([]);
+
+      // The same dialog on one side of a card payment, which adds the transfer section.
+      await page.goto("/transactions?q=SUMMIT+CARD+SVCS+ONLINE+PMT");
+      await page.getByTestId("correct").nth(1).click();
+      await expect(page.getByRole("dialog").getByTestId("transfer-pair")).toBeVisible();
+      expect(await axeContrast(page), "transfer section").toEqual([]);
+      expect(await computedContrast(page), "transfer section").toEqual([]);
     });
 
     test("check 5: chart series are distinguishable from each other and the background; stale and uncertain marks read as warnings", async ({ page }) => {

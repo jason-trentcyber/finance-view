@@ -180,7 +180,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
                       className="shrink-0"
                       disabled={pending}
                       aria-label={`Link to ${c.description}, ${c.account}, ${c.date}`}
-                      onClick={() => changeTransfer(() => linkTransferAction(tx.id, c.id), "Linked as a transfer")}
+                      onClick={() => changeTransfer(() => linkTransferAction(tx.id, c.id), "Linked")}
                       data-testid="link-transfer"
                     >
                       Link

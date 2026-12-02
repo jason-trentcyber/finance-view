@@ -124,7 +124,7 @@ export async function undoCorrection(db: Db, correctionId: number, provider: Nam
     if (!c) throw new CorrectionError("correction not found");
     if (c.undoneAt) throw new CorrectionError("already undone");
     if (c.transferChange) {
-      await undoTransferChange(tx, c.transferChange);
+      await undoTransferChange(tx, c.id, c.transferChange);
       await tx.update(corrections).set({ undoneAt: new Date() }).where(eq(corrections.id, c.id));
       return [];
     }

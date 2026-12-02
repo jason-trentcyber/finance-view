@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { accounts, bankTransactions, corrections, transferExclusions, transferLinks, type TransferChange } from "@/db/schema";
@@ -98,14 +98,24 @@ export async function linkTransfer(db: Db, raw: LinkInput) {
 }
 
 /**
- * Reverses a transfer correction inside undoCorrection's transaction. An
- * unlink is undone only while both sides are still free, and a link only
- * while it still stands, so undo never overwrites a later change.
+ * Reverses a transfer correction inside undoCorrection's transaction. Like
+ * any correction, it can be undone only if no later one still in place
+ * touched the same transactions. An unlink is also undone only while both
+ * sides are still free, since a later import may have paired one of them
+ * with something else. So undo never overwrites a later change.
  */
-export async function undoTransferChange(tx: Tx, change: TransferChange) {
+export async function undoTransferChange(tx: Tx, correctionId: number, change: TransferChange) {
   const pair = { outTransactionId: change.outTransactionId, inTransactionId: change.inTransactionId };
+  const ids = [pair.outTransactionId, pair.inTransactionId];
+  const later = await tx
+    .select({ change: corrections.transferChange })
+    .from(corrections)
+    .where(and(gt(corrections.id, correctionId), isNull(corrections.undoneAt), isNotNull(corrections.transferChange)));
+  if (later.some((l) => ids.includes(l.change!.outTransactionId) || ids.includes(l.change!.inTransactionId))) {
+    throw new CorrectionError("a later correction changed the same transactions; undo that one first");
+  }
   if (change.action === "unlink") {
-    if ((await linksTouching(tx, [pair.outTransactionId, pair.inTransactionId])).length) {
+    if ((await linksTouching(tx, ids)).length) {
       throw new CorrectionError("one of these transactions is part of a transfer again; undo that first");
     }
     await tx.insert(transferLinks).values({ ...pair, kind: change.kind });
