@@ -1,6 +1,6 @@
 # Requirements
 
-Status: scope settled 2026-11-30. Milestone 1 merged; milestone 2 (public demo) built and awaiting its first deploy.
+Status: scope settled 2026-11-30. Milestone 1 is merged except its eval gate (#3). Milestone 2, the public demo, is live at <https://finance.jtrent.dev>. Milestone 3 is not started.
 
 ## 1. What this is
 
