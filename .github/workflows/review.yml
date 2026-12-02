@@ -6,20 +6,26 @@ name: Review agent
 # pull_request_target runs this file and the review script as they are on main, so a pull request
 # cannot change how it is reviewed. The pull request's code is never checked out or run: its diff is
 # read from the API and handed to a model that has no tools.
+#
+# pull_request_target also runs for a fork without anyone approving it, and a review spends the
+# maintainer's model credential. A fork is therefore reviewed only when the maintainer adds the
+# `review:ok` label: one label, one review of the current commit (.github/scripts/review-gate.ts).
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions: {}
 
+# Adding any other label is not a review request: that run gets a group of its own, so it cannot cancel
+# a review in progress.
 concurrency:
-  group: review-${{ github.event.pull_request.number }}
+  group: review-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'review:ok' && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   review:
     name: Run the review agent
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == 'review:ok')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -39,14 +45,34 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      - name: Decide whether this pull request is reviewed now
+        id: gate
+        env:
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node .github/scripts/review-gate.ts
+      - name: Remove the review:ok label
+        if: steps.gate.outputs.clear == 'true'
+        # A label left behind is harmless: only adding it starts a review. So a failure here does not fail the run.
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review%3Aok" > /dev/null || echo "::warning::could not remove the review:ok label"
+      - name: Mark a fork as waiting for the maintainer
+        if: steps.gate.outputs.waiting == 'true'
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context="Review agent"
+          -f description="Waiting for the maintainer to add the review:ok label" -f target_url="$RUN_URL" > /dev/null
       - name: Mark the review pending
+        if: steps.gate.outputs.review == 'true'
         run: >-
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context="Review agent"
           -f description="Reviewing" -f target_url="$RUN_URL" > /dev/null
       - name: Install Claude Code
+        if: steps.gate.outputs.review == 'true'
         run: npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
       - name: Review
         id: review
+        if: steps.gate.outputs.review == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
