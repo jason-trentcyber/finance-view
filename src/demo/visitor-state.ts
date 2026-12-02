@@ -11,7 +11,7 @@ import { correctionInput, CorrectionError, type CorrectionInput } from "@/server
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
 import { getDashboardConfig } from "@/server/settings";
-import { linkInput, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
+import { linkInput, RELINKED, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
 
 /*
  * A demo visitor's own changes, kept in memory on top of a shared, read-only
@@ -82,7 +82,7 @@ export interface VisitorState {
 export const VISITOR_LIMITS = {
   /** Corrections, including undone ones, before the visitor has to start over. */
   corrections: 50,
-  /** Entries (changed annotations, recorded changes, rules, decisions) one visitor may hold. */
+  /** Entries (changed annotations and transfer links, recorded changes, rules, decisions) one visitor may hold. */
   weight: 20_000,
 } as const;
 
@@ -296,6 +296,8 @@ function refuseAtLimit(state: VisitorState) {
   if (state.corrections.length >= VISITOR_LIMITS.corrections) {
     throw new CorrectionError(`This demo keeps up to ${VISITOR_LIMITS.corrections} corrections per visitor. Use Start over to begin again.`);
   }
+  // A transfer change holds one correction and both sides of the pair.
+  if (state.weight + 3 > VISITOR_LIMITS.weight) throw new CorrectionError("That is more than this demo keeps for one visitor. Use Start over to begin again.");
 }
 
 function recordTransferChange(base: BaseSnapshot, state: VisitorState, change: TransferChange, now: Date) {
@@ -360,7 +362,7 @@ export async function undoForVisitor(base: BaseSnapshot, state: VisitorState, co
     }
     if (c.transfer.action === "unlink") {
       if (effectiveLink(base, state, outTransactionId) || effectiveLink(base, state, inTransactionId)) {
-        throw new CorrectionError("one of these transactions is part of a transfer again; undo that first");
+        throw new CorrectionError(RELINKED);
       }
       setPair(base, state, c.transfer, true);
     } else {

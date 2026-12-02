@@ -21,7 +21,9 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
   const types = new Map(accounts.map((a) => [a.id, a.type]));
   const kindOf = (accountId: string) => accountKind(types.get(accountId) ?? "");
   const byId = new Map(all.map((t) => [t.id, t]));
-  const unlinked = all.filter((t) => !t.transferKind);
+  // Unlinked transactions by amount, so finding a row's possible other sides does not scan the whole history per row.
+  const unlinkedByAmount = new Map<number, LedgerTransaction[]>();
+  for (const t of all) if (!t.transferKind) unlinkedByAmount.set(t.amountCents, [...(unlinkedByAmount.get(t.amountCents) ?? []), t]);
   const side = (t: LedgerTransaction): TransferSide => ({
     id: t.id,
     account: names.get(t.accountId) ?? t.accountId,
@@ -32,7 +34,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
   const transferOf = (t: LedgerTransaction) => {
     const other = t.transferWith === null ? undefined : byId.get(t.transferWith);
     if (t.transferKind && other) return { linked: { label: TRANSFER_LABEL[t.transferKind], with: side(other) } };
-    return { candidates: linkCandidates(t, unlinked, kindOf).map(side) };
+    return { candidates: linkCandidates(t, unlinkedByAmount.get(-t.amountCents) ?? [], kindOf).map(side) };
   };
   if (transactions.length === 0) return <p className="py-8 text-center text-muted-foreground">Nothing here.</p>;
   return (

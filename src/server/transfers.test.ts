@@ -140,7 +140,7 @@ describe("a wrong transfer pairing can be corrected", () => {
     expect(await find(LOAN, "2026-05-04")).toMatchObject({ transferKind: null });
 
     // The old pairing cannot come back over the new one.
-    expect(await refusal(undoCorrection(h.db, correctionId))).toBe("one of these transactions is part of a transfer again; undo that first");
+    expect(await refusal(undoCorrection(h.db, correctionId))).toMatch(/^one of these has since been paired with another transaction/);
     expect(await find(CARD_IN)).toMatchObject({ transferWith: cardOut.id });
     expect(await exclusions()).toEqual([{ outTransactionId: loan.id, inTransactionId: cardIn.id }]);
   });

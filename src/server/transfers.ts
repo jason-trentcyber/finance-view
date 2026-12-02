@@ -24,6 +24,9 @@ export const linkInput = z.object({ transactionId: id, otherTransactionId: id })
 export type UnlinkInput = z.input<typeof unlinkInput>;
 export type LinkInput = z.input<typeof linkInput>;
 
+/** Why an unlink cannot be undone once an import has paired a side elsewhere, and what to do instead. Shared with the demo. */
+export const RELINKED = "one of these has since been paired with another transaction; mark that pair as not a transfer, then link these two by hand";
+
 const LABEL = { transfer: "an own-account transfer", card_payment: "a card payment", contribution: "a contribution" } as const;
 
 /** The wording of a transfer correction in the corrections list. Shared with the demo so both read the same. */
@@ -124,7 +127,7 @@ export async function undoTransferChange(tx: Tx, correctionId: number, change: T
   }
   if (change.action === "unlink") {
     if ((await linksTouching(tx, ids)).length) {
-      throw new CorrectionError("one of these transactions is part of a transfer again; undo that first");
+      throw new CorrectionError(RELINKED);
     }
     await tx.insert(transferLinks).values({ ...pair, kind: change.kind });
     if (!change.excludedBefore) {

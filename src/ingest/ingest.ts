@@ -101,8 +101,12 @@ export async function linkTransfers(db: Db): Promise<number> {
     (id) => accountKind(types.get(id) ?? ""),
     (out, inn) => notTransfers.has(`${out}:${inn}`),
   );
-  await insertChunked(pairs, (chunk) => db.insert(transferLinks).values(chunk));
-  return pairs.length;
+  // A person may link or re-link one of these by hand while this runs; that pair then wins and the rest still go in.
+  let linkedNow = 0;
+  await insertChunked(pairs, async (chunk) => {
+    linkedNow += (await db.insert(transferLinks).values(chunk).onConflictDoNothing().returning({ id: transferLinks.id })).length;
+  });
+  return linkedNow;
 }
 
 /**
