@@ -119,6 +119,44 @@ describe("workflows", () => {
   });
 });
 
+// Issue #24: GitHub blocks pull_request_target in a public repository that has no event policy of its own, and
+// a blocked workflow never sets the required "Review agent" status. The policy lists the events allowed to start
+// a workflow, so a workflow on any other event would not start either.
+describe("the Actions event policy", () => {
+  const policy = JSON.parse(readFileSync(path.resolve(__dirname, "../.github/policies/actions-events.json"), "utf8")) as {
+    enforcement: string;
+    conditions?: unknown;
+    rules: { type: string; parameters?: { allowed_events?: string[] } }[];
+  };
+  /**
+   * The events a workflow starts on: the keys one level under its `on:`. Read as text, since no YAML parser is a
+   * dependency here, so a workflow must write `on:` as a block with two-space keys; any other form fails below.
+   */
+  const events = (f: string) => {
+    const lines = read(f).split("\n").filter((l) => !/^\s*#/.test(l));
+    const start = lines.indexOf("on:");
+    expect(start, `${f}: \`on:\` must be on a line of its own, with its events as keys beneath it`).toBeGreaterThan(-1);
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((l) => /^\S/.test(l));
+    const block = end === -1 ? rest : rest.slice(0, end);
+    // Every line at the first level of the block is an event key; anything else at that level is a form this cannot read.
+    const firstLevel = block.filter((l) => /^ {1,2}\S/.test(l));
+    for (const l of firstLevel) expect(l, `${f}: unreadable trigger line`).toMatch(/^ {2}[a-z_]+:/);
+    return firstLevel.map((l) => l.trim().split(":")[0]!);
+  };
+
+  it("allows exactly the events the workflows start on, for every workflow, and is enforced", () => {
+    for (const f of files) expect(events(f).length, f).toBeGreaterThan(0);
+    const used = [...new Set(files.flatMap(events))].sort();
+    expect(used).toContain("pull_request_target");
+    expect(policy.rules.map((r) => r.type)).toEqual(["restrict_action_events"]);
+    expect(policy.rules[0]!.parameters?.allowed_events).toEqual(used);
+    expect(policy.enforcement).toBe("active");
+    // No conditions: the policy covers every workflow file.
+    expect(policy.conditions).toBeUndefined();
+  });
+});
+
 // Issue #14: a pull request with a failing check cannot merge into main.
 describe("the main branch ruleset", () => {
   const ruleset = JSON.parse(readFileSync(path.resolve(__dirname, "../.github/rulesets/main.json"), "utf8")) as {
