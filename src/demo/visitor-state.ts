@@ -1,15 +1,17 @@
 import { asc } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { DatabaseSafetyError, isMarkedSynthetic } from "@/db/safety";
-import { annotations, recurringDecisions, rules } from "@/db/schema";
+import { annotations, recurringDecisions, rules, type TransferChange } from "@/db/schema";
 import { dashboardConfigSchema, normalizeConfig, type DashboardConfig } from "@/config/dashboard";
 import type { LedgerTransaction } from "@/domain/ledger";
+import { accountKind, pairByHand } from "@/ingest/transfers";
 import type { NamingProvider } from "@/naming/provider";
 import { findRule, ruleMatches, type RuleLike } from "@/naming/rules";
 import { correctionInput, CorrectionError, type CorrectionInput } from "@/server/corrections";
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
 import { getDashboardConfig } from "@/server/settings";
+import { linkInput, RELINKED, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
 
 /*
  * A demo visitor's own changes, kept in memory on top of a shared, read-only
@@ -18,9 +20,9 @@ import { getDashboardConfig } from "@/server/settings";
  * The bank's record, the seed rules and every other visitor's changes live
  * outside a visitor's state, so nothing one visitor does can reach another,
  * and nothing any visitor does reaches the database. The operations here
- * follow the database versions in src/server/corrections.ts, recurring.ts and
- * settings.ts step for step; src/demo/visitor-state.test.ts runs the same
- * sequence through both and compares the results.
+ * follow the database versions in src/server/corrections.ts, transfers.ts,
+ * recurring.ts and settings.ts step for step; src/demo/visitor-state.test.ts
+ * runs the same sequence through both and compares the results.
  */
 
 export type Annotation = Readonly<{
@@ -32,6 +34,8 @@ export type Annotation = Readonly<{
 
 export type Decision = "confirmed" | "dismissed";
 type RuleRow = RuleLike & { createdAt: Date };
+/** One side of a transfer: what kind of move it is and which transaction is the other side. */
+type LinkSide = Readonly<{ transferKind: NonNullable<LedgerTransaction["transferKind"]>; transferWith: number }>;
 
 /** The synthetic household as every visitor first sees it. Loaded once and never changed. */
 export interface BaseSnapshot {
@@ -52,6 +56,8 @@ export interface VisitorCorrection {
   undoneAt: Date | null;
   /** Each transaction it changed and its readable layer before, or null when it had none. */
   changes: { transactionId: number; before: Annotation | null }[];
+  /** Set when the correction unlinked or linked a transfer pair instead. */
+  transfer: TransferChange | null;
 }
 
 export interface VisitorState {
@@ -59,6 +65,8 @@ export interface VisitorState {
   lastSeen: number;
   /** Overrides of the base annotations; null means "this visitor's view has none". */
   annotations: Map<number, Annotation | null>;
+  /** Overrides of the base transfer links, by transaction; null means "not part of a transfer in this visitor's view". */
+  links: Map<number, LinkSide | null>;
   rules: RuleRow[];
   corrections: VisitorCorrection[];
   /** Overrides of the base decisions; null clears one. */
@@ -74,7 +82,7 @@ export interface VisitorState {
 export const VISITOR_LIMITS = {
   /** Corrections, including undone ones, before the visitor has to start over. */
   corrections: 50,
-  /** Entries (changed annotations, recorded changes, rules, decisions) one visitor may hold. */
+  /** Entries (changed annotations and transfer links, recorded changes, rules, decisions) one visitor may hold. */
   weight: 20_000,
 } as const;
 
@@ -86,6 +94,7 @@ export function newVisitorState(id: string, now: number): VisitorState {
     id,
     lastSeen: now,
     annotations: new Map(),
+    links: new Map(),
     rules: [],
     corrections: [],
     decisions: new Map(),
@@ -97,7 +106,7 @@ export function newVisitorState(id: string, now: number): VisitorState {
 }
 
 export function weightOf(state: VisitorState): number {
-  return 1 + state.annotations.size + state.rules.length + state.decisions.size + state.corrections.reduce((s, c) => s + 1 + c.changes.length, 0);
+  return 1 + state.annotations.size + state.links.size + state.rules.length + state.decisions.size + state.corrections.reduce((s, c) => s + 1 + c.changes.length, 0);
 }
 
 /** The snapshot as plain JSON: what scripts/demo-snapshot.ts writes into the image. */
@@ -169,16 +178,43 @@ function setAnnotation(base: BaseSnapshot, state: VisitorState, transactionId: n
   else state.annotations.set(transactionId, a);
 }
 
+function effectiveLink(base: BaseSnapshot, state: VisitorState, transactionId: number): LinkSide | null {
+  if (state.links.has(transactionId)) return state.links.get(transactionId)!;
+  const t = base.byId.get(transactionId);
+  return t?.transferKind && t.transferWith !== null ? { transferKind: t.transferKind, transferWith: t.transferWith } : null;
+}
+
+/** Sets both sides of a pair in this visitor's view, storing nothing for a side that matches the shared record. */
+function setPair(base: BaseSnapshot, state: VisitorState, change: TransferChange, linked: boolean) {
+  for (const [id, other] of [
+    [change.outTransactionId, change.inTransactionId],
+    [change.inTransactionId, change.outTransactionId],
+  ] as const) {
+    const shared = base.byId.get(id);
+    const asShared = linked ? shared?.transferKind === change.kind && shared.transferWith === other : !shared?.transferKind;
+    if (asShared) state.links.delete(id);
+    else state.links.set(id, linked ? Object.freeze({ transferKind: change.kind, transferWith: other }) : null);
+  }
+}
+
 // ---- reads ----------------------------------------------------------------
 
 export function visitorLedger(base: BaseSnapshot, state: VisitorState | undefined): Ledger {
-  if (!state || state.annotations.size === 0) return base.ledger;
+  if (!state || (state.annotations.size === 0 && state.links.size === 0)) return base.ledger;
   return {
     ...base.ledger,
     transactions: base.ledger.transactions.map((t) => {
-      if (!state.annotations.has(t.id)) return t;
-      const a = state.annotations.get(t.id)!;
-      return { ...t, readableName: a?.readableName ?? null, categoryId: a?.categoryId ?? null, status: a?.status ?? null };
+      if (!state.annotations.has(t.id) && !state.links.has(t.id)) return t;
+      let out = t;
+      if (state.annotations.has(t.id)) {
+        const a = state.annotations.get(t.id)!;
+        out = { ...out, readableName: a?.readableName ?? null, categoryId: a?.categoryId ?? null, status: a?.status ?? null };
+      }
+      if (state.links.has(t.id)) {
+        const l = state.links.get(t.id)!;
+        out = { ...out, transferKind: l?.transferKind ?? null, transferWith: l?.transferWith ?? null };
+      }
+      return out;
     }),
   };
 }
@@ -245,6 +281,7 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
     ruleSnapshot: rule,
     undoneAt: null,
     changes: affected.map((id) => ({ transactionId: id, before: effective(base, state, id) })),
+    transfer: null,
   };
   state.corrections.push(correction);
 
@@ -255,11 +292,86 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
   return { correctionId: correction.id, ruleId: rule?.id ?? null, affected: affected.length };
 }
 
+function refuseAtLimit(state: VisitorState) {
+  if (state.corrections.length >= VISITOR_LIMITS.corrections) {
+    throw new CorrectionError(`This demo keeps up to ${VISITOR_LIMITS.corrections} corrections per visitor. Use Start over to begin again.`);
+  }
+  // A transfer change holds one correction and both sides of the pair.
+  if (state.weight + 3 > VISITOR_LIMITS.weight) throw new CorrectionError("That is more than this demo keeps for one visitor. Use Start over to begin again.");
+}
+
+function recordTransferChange(base: BaseSnapshot, state: VisitorState, change: TransferChange, now: Date) {
+  const correction: VisitorCorrection = {
+    id: state.nextCorrectionId++,
+    createdAt: now,
+    summary: transferSummary(change, base.byId.get(change.outTransactionId)!.originalDescription, base.byId.get(change.inTransactionId)!.originalDescription),
+    ruleId: null,
+    ruleSnapshot: null,
+    undoneAt: null,
+    changes: [],
+    transfer: change,
+  };
+  state.corrections.push(correction);
+  return correction.id;
+}
+
+/**
+ * As unlinkTransfer in src/server/transfers.ts, against this visitor's view.
+ * The demo imports nothing after its snapshot, so there is no later matching
+ * to keep the pair out of, and no exclusion to record.
+ */
+export function unlinkForVisitor(base: BaseSnapshot, state: VisitorState, raw: UnlinkInput, now = new Date()) {
+  const { transactionId, withTransactionId } = unlinkInput.parse(raw);
+  const target = base.byId.get(transactionId);
+  const link = target ? effectiveLink(base, state, transactionId) : null;
+  if (!target || !link) throw new CorrectionError("this transaction is not part of a transfer");
+  if (link.transferWith !== withTransactionId) throw new CorrectionError("this pair has changed; reload the page");
+  refuseAtLimit(state);
+  const [outTransactionId, inTransactionId] = target.amountCents < 0 ? [transactionId, link.transferWith] : [link.transferWith, transactionId];
+  const change: TransferChange = { action: "unlink", outTransactionId, inTransactionId, kind: link.transferKind };
+  setPair(base, state, change, false);
+  return { correctionId: recordTransferChange(base, state, change, now) };
+}
+
+/** As linkTransfer in src/server/transfers.ts, against this visitor's view. */
+export function linkForVisitor(base: BaseSnapshot, state: VisitorState, raw: LinkInput, now = new Date()) {
+  const { transactionId, otherTransactionId } = linkInput.parse(raw);
+  const a = base.byId.get(transactionId);
+  const b = base.byId.get(otherTransactionId);
+  if (!a || !b) throw new CorrectionError("transaction not found");
+  if (effectiveLink(base, state, a.id) || effectiveLink(base, state, b.id)) throw new CorrectionError("one of these is already part of a transfer");
+  const types = new Map(base.ledger.accounts.map((acct) => [acct.id, acct.type]));
+  const pair = pairByHand(a, b, (id) => accountKind(types.get(id) ?? ""));
+  if (typeof pair === "string") throw new CorrectionError(pair);
+  refuseAtLimit(state);
+  const change: TransferChange = { action: "link", ...pair };
+  setPair(base, state, change, true);
+  return { correctionId: recordTransferChange(base, state, change, now), kind: pair.kind };
+}
+
 /** As undoCorrection in src/server/corrections.ts, against this visitor's view. */
 export async function undoForVisitor(base: BaseSnapshot, state: VisitorState, correctionId: number, provider: NamingProvider, now = new Date()) {
   const c = state.corrections.find((x) => x.id === correctionId);
   if (!c) throw new CorrectionError("correction not found");
   if (c.undoneAt) throw new CorrectionError("already undone");
+  if (c.transfer) {
+    const { outTransactionId, inTransactionId } = c.transfer;
+    const touches = (t: TransferChange) => [t.outTransactionId, t.inTransactionId].some((id) => id === outTransactionId || id === inTransactionId);
+    if (state.corrections.some((l) => !l.undoneAt && l.id > c.id && l.transfer && touches(l.transfer))) {
+      throw new CorrectionError("a later correction changed the same transactions; undo that one first");
+    }
+    if (c.transfer.action === "unlink") {
+      if (effectiveLink(base, state, outTransactionId) || effectiveLink(base, state, inTransactionId)) {
+        throw new CorrectionError(RELINKED);
+      }
+      setPair(base, state, c.transfer, true);
+    } else {
+      if (effectiveLink(base, state, outTransactionId)?.transferWith !== inTransactionId) throw new CorrectionError("this pair is no longer linked; undo the later change first");
+      setPair(base, state, c.transfer, false);
+    }
+    c.undoneAt = now;
+    return;
+  }
   const ids = new Set(c.changes.map((ch) => ch.transactionId));
   const later = state.corrections.some((l) => !l.undoneAt && l.id > c.id && l.changes.some((ch) => ids.has(ch.transactionId)));
   if (later) throw new CorrectionError("a later correction changed the same transactions; undo that one first");

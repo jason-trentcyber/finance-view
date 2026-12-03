@@ -6,6 +6,10 @@ import { CATEGORIES, type CategoryId } from "@/domain/categories";
 import { nameTransactions } from "@/ingest/ingest";
 import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
 import { normalizeDescription, ruleMatches } from "@/naming/rules";
+import { CorrectionError } from "./errors";
+import { undoTransferChange } from "./transfers";
+
+export { CorrectionError };
 
 type AnnotationRow = typeof annotations.$inferSelect;
 
@@ -33,8 +37,6 @@ export const correctionInput = z
   .strict();
 
 export type CorrectionInput = z.input<typeof correctionInput>;
-
-export class CorrectionError extends Error {}
 
 /** A suggested rule pattern: the description without reference numbers. */
 export function suggestPattern(description: string): string {
@@ -118,9 +120,15 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
  */
 export async function undoCorrection(db: Db, correctionId: number, provider: NamingProvider = defaultNamingProvider()) {
   const renamed = await db.transaction(async (tx) => {
-    const [c] = await tx.select().from(corrections).where(eq(corrections.id, correctionId));
+    // Locked, so two undos of one correction at once cannot both act on it.
+    const [c] = await tx.select().from(corrections).where(eq(corrections.id, correctionId)).for("update");
     if (!c) throw new CorrectionError("correction not found");
     if (c.undoneAt) throw new CorrectionError("already undone");
+    if (c.transferChange) {
+      await undoTransferChange(tx, c.id, c.transferChange);
+      await tx.update(corrections).set({ undoneAt: new Date() }).where(eq(corrections.id, c.id));
+      return [];
+    }
     const changes = await tx.select().from(correctionChanges).where(eq(correctionChanges.correctionId, c.id));
     const ids = changes.map((ch) => ch.transactionId);
 

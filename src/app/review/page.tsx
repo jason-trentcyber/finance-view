@@ -11,7 +11,7 @@ export default async function ReviewPage() {
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">
         No rule recognised these descriptions, so they stay unnamed rather than guessed. Name one, and make a rule if the same merchant will come up again.
       </p>
-      <TransactionList transactions={queue} accounts={ledger.accounts} />
+      <TransactionList transactions={queue} accounts={ledger.accounts} all={ledger.transactions} />
     </>
   );
 }

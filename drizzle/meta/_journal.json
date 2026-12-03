@@ -15,6 +15,13 @@
       "when": 1796076335970,
       "tag": "0001_bank_record_immutable",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796240369426,
+      "tag": "0002_transfer_corrections",
+      "breakpoints": true
     }
   ]
 }

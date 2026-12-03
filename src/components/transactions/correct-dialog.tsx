@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
-import { correctAction, undoAction } from "@/app/actions";
+import { correctAction, linkTransferAction, undoAction, unlinkTransferAction } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -21,8 +21,20 @@ export interface CorrectableTransaction {
   suggestedPattern: string;
 }
 
+/** The other side of a transfer, already formatted for display. */
+export interface TransferSide {
+  id: number;
+  account: string;
+  date: string;
+  amount: string;
+  description: string;
+}
+
+/** Either the pair this transaction is linked in, or the transactions it could be linked to. */
+export type TransferInfo = { linked: { label: string; with: TransferSide } } | { candidates: TransferSide[] };
+
 /** Corrects how a transaction reads. The bank's description, amount and date are shown, never editable. */
-export function CorrectDialog({ tx, label = "Correct" }: { tx: CorrectableTransaction; label?: string }) {
+export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: CorrectableTransaction; label?: string; transfer?: TransferInfo }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(tx.readableName ?? "");
@@ -31,6 +43,22 @@ export function CorrectDialog({ tx, label = "Correct" }: { tx: CorrectableTransa
   const [pattern, setPattern] = useState(tx.suggestedPattern);
   const [match, setMatch] = useState<"contains" | "exact">("contains");
   const [pending, start] = useTransition();
+
+  const saved = (message: string, correctionId: number) => {
+    setOpen(false);
+    router.refresh();
+    toast.success(message, {
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          const u = await undoAction(correctionId);
+          if (u.ok) toast.success("Undone");
+          else toast.error(u.error);
+          router.refresh();
+        },
+      },
+    });
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,22 +73,21 @@ export function CorrectDialog({ tx, label = "Correct" }: { tx: CorrectableTransa
         toast.error(r.error);
         return;
       }
-      setOpen(false);
-      router.refresh();
       const { correctionId, affected } = r.value;
-      toast.success(affected > 1 ? `Renamed ${affected} transactions and saved the rule` : "Saved", {
-        action: {
-          label: "Undo",
-          onClick: async () => {
-            const u = await undoAction(correctionId);
-            if (u.ok) toast.success("Undone");
-            else toast.error(u.error);
-            router.refresh();
-          },
-        },
-      });
+      saved(affected > 1 ? `Renamed ${affected} transactions and saved the rule` : "Saved", correctionId);
     });
   };
+
+  const changeTransfer = (action: () => ReturnType<typeof linkTransferAction>, message: string) =>
+    start(async () => {
+      const r = await action();
+      if (r.ok) saved(message, r.value.correctionId);
+      else {
+        toast.error(r.error);
+        // A refusal usually means the page is out of date; show the pair as it is now.
+        router.refresh();
+      }
+    });
 
   return (
     <Dialog
@@ -129,6 +156,44 @@ export function CorrectDialog({ tx, label = "Correct" }: { tx: CorrectableTransa
               </div>
             ) : null}
           </div>
+          {transfer && "linked" in transfer ? (
+            <div className="grid gap-2 rounded-md border border-border p-3 text-sm" data-testid="transfer-pair">
+              <p>
+                {transfer.linked.label}, paired with <span className="break-words">{transfer.linked.with.description}</span> ({transfer.linked.with.account}, {transfer.linked.with.date},{" "}
+                <span className="tabular-nums">{transfer.linked.with.amount}</span>). Neither side counts as income or spending.
+              </p>
+              <div>
+                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => changeTransfer(() => unlinkTransferAction(tx.id, transfer.linked.with.id), "No longer a transfer")} data-testid="unlink-transfer">
+                  Not a transfer
+                </Button>
+              </div>
+            </div>
+          ) : transfer && transfer.candidates.length > 0 ? (
+            <div className="grid gap-2 rounded-md border border-border p-3 text-sm" data-testid="transfer-candidates">
+              <p>A move between your own accounts? Link it to its other side, and neither will count as income or spending.</p>
+              <ul className="grid gap-2">
+                {transfer.candidates.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 break-words">
+                      {c.description} ({c.account}, {c.date}, <span className="tabular-nums">{c.amount}</span>)
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      disabled={pending}
+                      aria-label={`Link to ${c.description}, ${c.account}, ${c.date}`}
+                      onClick={() => changeTransfer(() => linkTransferAction(tx.id, c.id), "Linked")}
+                      data-testid="link-transfer"
+                    >
+                      Link
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <DialogFooter>
             <Button type="submit" disabled={pending || !name.trim() || !category} data-testid="save-correction">
               {pending ? "Saving…" : "Save"}

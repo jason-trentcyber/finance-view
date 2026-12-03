@@ -4,17 +4,38 @@ import { formatDate } from "@/domain/dates";
 import type { LedgerAccount, LedgerTransaction } from "@/domain/ledger";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { accountKind, linkCandidates } from "@/ingest/transfers";
 import { suggestPattern } from "@/server/corrections";
-import { CorrectDialog } from "./correct-dialog";
+import { CorrectDialog, type TransferSide } from "./correct-dialog";
 
 const TRANSFER_LABEL = { transfer: "Own-account transfer", card_payment: "Card payment", contribution: "Contribution" } as const;
 
 /**
  * A list rather than a wide table, so it fits a phone without sideways scrolling.
  * The readable name sits above the bank's original text, which is always shown.
+ * `all` is every transaction in the household, where the other side of a
+ * transfer is looked up.
  */
-export function TransactionList({ transactions, accounts }: { transactions: LedgerTransaction[]; accounts: LedgerAccount[] }) {
+export function TransactionList({ transactions, accounts, all }: { transactions: LedgerTransaction[]; accounts: LedgerAccount[]; all: LedgerTransaction[] }) {
   const names = new Map(accounts.map((a) => [a.id, a.name]));
+  const types = new Map(accounts.map((a) => [a.id, a.type]));
+  const kindOf = (accountId: string) => accountKind(types.get(accountId) ?? "");
+  const byId = new Map(all.map((t) => [t.id, t]));
+  // Unlinked transactions by amount, so finding a row's possible other sides does not scan the whole history per row.
+  const unlinkedByAmount = new Map<number, LedgerTransaction[]>();
+  for (const t of all) if (!t.transferKind) unlinkedByAmount.set(t.amountCents, [...(unlinkedByAmount.get(t.amountCents) ?? []), t]);
+  const side = (t: LedgerTransaction): TransferSide => ({
+    id: t.id,
+    account: names.get(t.accountId) ?? t.accountId,
+    date: formatDate(t.postedOn),
+    amount: money(t.amountCents, { signed: true }),
+    description: t.readableName ?? t.originalDescription,
+  });
+  const transferOf = (t: LedgerTransaction) => {
+    const other = t.transferWith === null ? undefined : byId.get(t.transferWith);
+    if (t.transferKind && other) return { linked: { label: TRANSFER_LABEL[t.transferKind], with: side(other) } };
+    return { candidates: linkCandidates(t, unlinkedByAmount.get(-t.amountCents) ?? [], kindOf).map(side) };
+  };
   if (transactions.length === 0) return <p className="py-8 text-center text-muted-foreground">Nothing here.</p>;
   return (
     <ul className="divide-y divide-border/70 border-y border-border/70" data-testid="transaction-list">
@@ -47,6 +68,7 @@ export function TransactionList({ transactions, accounts }: { transactions: Ledg
             <CorrectDialog
               tx={{ id: t.id, originalDescription: t.originalDescription, readableName: t.readableName, categoryId: getCategory(t.categoryId)?.id ?? null, suggestedPattern: suggestPattern(t.originalDescription) }}
               label={t.readableName ? "Correct" : "Name it"}
+              transfer={transferOf(t)}
             />
           </div>
         </li>

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { accounts, annotations, balances, bankTransactions, holdings, rules, transferLinks } from "@/db/schema";
+import { accounts, annotations, balances, bankTransactions, holdings, rules, transferExclusions, transferLinks } from "@/db/schema";
 import { getCategory } from "@/domain/categories";
 import type { IsoDate } from "@/domain/dates";
 import type { NamingProvider } from "@/naming/provider";
@@ -78,12 +78,13 @@ export async function ingest(db: Db, batch: IngestionBatch, provider: NamingProv
   return { inserted: insertedIds.length, skipped: batch.transactions.length - insertedIds.length, transfersLinked, named, needsReview };
 }
 
-/** Pairs transactions that are not yet part of a transfer. */
+/** Pairs transactions that are not yet part of a transfer, leaving alone any pair a person has said is not one. */
 export async function linkTransfers(db: Db): Promise<number> {
   const acctRows = await db.select({ id: accounts.id, type: accounts.type }).from(accounts);
   const types = new Map(acctRows.map((a) => [a.id, a.type]));
   const linked = await db.select({ o: transferLinks.outTransactionId, i: transferLinks.inTransactionId }).from(transferLinks);
   const used = linked.flatMap((l) => [l.o, l.i]);
+  const notTransfers = new Set((await db.select().from(transferExclusions)).map((e) => `${e.outTransactionId}:${e.inTransactionId}`));
   const free = await db
     .select({
       id: bankTransactions.id,
@@ -98,9 +99,14 @@ export async function linkTransfers(db: Db): Promise<number> {
   const pairs = matchTransfers(
     free.map((t) => ({ ...t, categoryKind: getCategory(t.categoryId)?.kind ?? null })),
     (id) => accountKind(types.get(id) ?? ""),
+    (out, inn) => notTransfers.has(`${out}:${inn}`),
   );
-  await insertChunked(pairs, (chunk) => db.insert(transferLinks).values(chunk));
-  return pairs.length;
+  // A person may link or re-link one of these by hand while this runs; that pair then wins and the rest still go in.
+  let linkedNow = 0;
+  await insertChunked(pairs, async (chunk) => {
+    linkedNow += (await db.insert(transferLinks).values(chunk).onConflictDoNothing().returning({ id: transferLinks.id })).length;
+  });
+  return linkedNow;
 }
 
 /**

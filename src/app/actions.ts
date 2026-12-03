@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { correctForVisitor, decideForVisitor, saveConfigForVisitor, undoForVisitor } from "@/demo/visitor-state";
+import { correctForVisitor, decideForVisitor, linkForVisitor, saveConfigForVisitor, undoForVisitor, unlinkForVisitor } from "@/demo/visitor-state";
 import { defaultNamingProvider } from "@/naming/provider";
 import { getDb } from "@/server/db";
 import { correctTransaction, CorrectionError, undoCorrection, type CorrectionInput } from "@/server/corrections";
 import { demoBase, forgetVisitor, isDemo, visitorForWrite, visitorStore } from "@/server/demo";
 import { setRecurringDecision } from "@/server/recurring";
 import { saveDashboardConfig } from "@/server/settings";
+import { linkTransfer, unlinkTransfer } from "@/server/transfers";
 
 /*
  * Every write the interface can make. None touches the bank's record: the
@@ -51,6 +52,30 @@ export async function correctAction(input: CorrectionInput): Promise<Result<{ co
     const r = isDemo() ? await asVisitor((base, state) => correctForVisitor(base, state, input)) : await correctTransaction(await getDb(), input);
     revalidatePath("/", "layout");
     return { ok: true, value: { correctionId: r.correctionId, affected: r.affected } };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+/** Says the pair this transaction belongs to is not a transfer. */
+export async function unlinkTransferAction(transactionId: number, withTransactionId: number): Promise<Result<{ correctionId: number }>> {
+  try {
+    const input = { transactionId, withTransactionId };
+    const r = isDemo() ? await asVisitor((base, state) => unlinkForVisitor(base, state, input)) : await unlinkTransfer(await getDb(), input);
+    revalidatePath("/", "layout");
+    return { ok: true, value: { correctionId: r.correctionId } };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+/** Links two transactions the matcher missed as one move between the household's own accounts. */
+export async function linkTransferAction(transactionId: number, otherTransactionId: number): Promise<Result<{ correctionId: number }>> {
+  try {
+    const input = { transactionId, otherTransactionId };
+    const r = isDemo() ? await asVisitor((base, state) => linkForVisitor(base, state, input)) : await linkTransfer(await getDb(), input);
+    revalidatePath("/", "layout");
+    return { ok: true, value: { correctionId: r.correctionId } };
   } catch (e) {
     return failure(e);
   }

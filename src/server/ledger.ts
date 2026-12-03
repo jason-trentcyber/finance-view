@@ -54,12 +54,12 @@ export async function loadTransactions(db: Db): Promise<LedgerTransaction[]> {
       .orderBy(asc(bankTransactions.postedOn), asc(bankTransactions.id)),
     db.select().from(transferLinks),
   ]);
-  const kinds = new Map<number, LedgerTransaction["transferKind"]>();
+  const sides = new Map<number, Pick<LedgerTransaction, "transferKind" | "transferWith">>();
   for (const l of links) {
-    kinds.set(l.outTransactionId, l.kind);
-    kinds.set(l.inTransactionId, l.kind);
+    sides.set(l.outTransactionId, { transferKind: l.kind, transferWith: l.inTransactionId });
+    sides.set(l.inTransactionId, { transferKind: l.kind, transferWith: l.outTransactionId });
   }
-  return rows.map((r) => ({ ...r, transferKind: kinds.get(r.id) ?? null }));
+  return rows.map((r) => ({ ...r, ...(sides.get(r.id) ?? { transferKind: null, transferWith: null }) }));
 }
 
 export async function loadLedger(db: Db): Promise<Ledger> {
