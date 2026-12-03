@@ -1,6 +1,9 @@
 {
   "name": "Allow the events this repository's workflows use",
   "enforcement": "active",
+  "conditions": {
+    "workflow_path": { "include": ["~ALL"], "exclude": [] }
+  },
   "rules": [
     {
       "type": "restrict_action_events",
