@@ -7,7 +7,8 @@ import { correctTransaction, listCorrections, undoCorrection, type CorrectionInp
 import { loadLedger } from "@/server/ledger";
 import { getRecurring, setRecurringDecision } from "@/server/recurring";
 import { getDashboardConfig, saveDashboardConfig } from "@/server/settings";
-import { linkTransfer, unlinkTransfer } from "@/server/transfers";
+import { accountKind, linkCandidates, unlinkedByAmount } from "@/ingest/transfers";
+import { linkTransfer, NAMED_SINCE, unlinkTransfer } from "@/server/transfers";
 import { seedSynthetic } from "@/synthetic/seed";
 import {
   correctForVisitor,
@@ -36,8 +37,8 @@ beforeAll(async () => {
 });
 afterAll(async () => h.close());
 
-const view = (txs: { id: number; readableName: string | null; categoryId: string | null; status: string | null; transferKind: string | null; transferWith: number | null }[]) =>
-  txs.map((t) => `${t.id}|${t.readableName}|${t.categoryId}|${t.status}|${t.transferKind}|${t.transferWith}`);
+const view = (txs: { id: number; readableName: string | null; categoryId: string | null; status: string | null; transferKind: string | null; transferWith: number | null; notTransferWith: readonly number[] }[]) =>
+  txs.map((t) => `${t.id}|${t.readableName}|${t.categoryId}|${t.status}|${t.transferKind}|${t.transferWith}|not with ${t.notTransferWith.join(",")}`);
 const idOf = (description: string, nth = 0) => base.ledger.transactions.filter((t) => t.originalDescription === description)[nth]!.id;
 
 async function outcome(p: Promise<unknown> | (() => unknown)) {
@@ -59,6 +60,13 @@ describe("a visitor's view follows the database version exactly", () => {
     // One card payment: the debit from checking and the credit it was paired with on the card.
     const payOut = base.ledger.transactions.find((t) => t.transferKind === "card_payment" && t.amountCents < 0)!;
     const payIn = payOut.transferWith!;
+    // Another card payment, and a loan payment of the same amount that is not part of any transfer:
+    // linking that to the card's side makes a pair the snapshot never had.
+    const travelOut = base.ledger.transactions.find((t) => t.originalDescription === "SUMMIT CARD SVCS ONLINE PMT" && t.transferKind)!;
+    const travelIn = travelOut.transferWith!;
+    const other = base.ledger.transactions.find((t) => t.originalDescription === "SUMMIT AUTO FINANCE PMT 2209")!;
+    expect(other).toMatchObject({ amountCents: travelOut.amountCents, transferKind: null });
+    expect(travelOut.id).not.toBe(payOut.id);
     const steps: ({ correct: CorrectionInput } | { undo: number } | { unlink: [number, number] } | { link: [number, number] })[] = [
       { correct: { transactionId: cafe1, readableName: "Corner Bean", categoryId: "dining" } },
       { correct: { transactionId: stall, readableName: "Market stall", categoryId: "groceries", rule: { pattern: "SQ MRKT STALL", match: "contains" } } },
@@ -89,6 +97,23 @@ describe("a visitor's view follows the database version exactly", () => {
       { undo: 7 },
       { undo: 6 },
       { undo: 5 },
+      // Issue #29. Ids no row could have, where the two used to answer differently.
+      { correct: { transactionId: 3_000_000_000, readableName: "x", categoryId: "fees" } }, // refused: not an id any transaction could have
+      { undo: 3_000_000_000 }, // refused: not found
+      // One side linked to a different transaction than the snapshot paired it with.
+      { unlink: [travelOut.id, travelIn] }, // correction 8
+      { link: [other.id, travelIn] }, // correction 9: a new pair
+      { unlink: [travelOut.id, travelIn] }, // refused: the payment is not part of a transfer now
+      { link: [travelOut.id, travelIn] }, // refused: the card's side is part of the new pair
+      { undo: 8 }, // refused: correction 9 changed the same transactions
+      { unlink: [travelIn, other.id] }, // correction 10: the new pair unlinked again
+      { undo: 10 },
+      { undo: 9 },
+      // An unlink is not undone once a side is named in a way matching never pairs.
+      { correct: { transactionId: travelOut.id, readableName: "Loan", categoryId: "loan-payment" } }, // correction 11
+      { undo: 8 }, // refused: named as a debt payment since
+      { undo: 11 },
+      { undo: 8 },
     ];
 
     let n = 0;
@@ -111,6 +136,13 @@ describe("a visitor's view follows the database version exactly", () => {
               : [await outcome(undoCorrection(h.db, step.undo, provider)), await outcome(undoForVisitor(base, visitor, step.undo, provider))];
       expect(fromVisitor.replace(/^error: \[[\s\S]*$/, "error: invalid input"), `step ${n}`).toBe(fromDb.replace(/^error: \[[\s\S]*$/, "error: invalid input"));
       outcomes.push(fromDb);
+      if ("link" in step && step.link[0] === other.id) {
+        // The new pair is held as this visitor's own override on both sides, and reads the same as the database's.
+        expect(fromVisitor).toBe("ok");
+        expect(visitor.links.get(other.id)).toEqual({ transferKind: "card_payment", transferWith: travelIn });
+        expect(visitor.links.get(travelIn)).toEqual({ transferKind: "card_payment", transferWith: other.id });
+        expect(visitorLedger(base, visitor).transactions.find((t) => t.id === travelIn)).toMatchObject({ transferWith: other.id, notTransferWith: [travelOut.id] });
+      }
       expect(view(visitorLedger(base, visitor).transactions), `step ${n}`).toEqual(view((await loadLedger(h.db)).transactions));
       const dbList = (await listCorrections(h.db, 50)).map((c) => [c.id, c.summary, c.undoneAt !== null]);
       expect(visitorCorrections(visitor, 50).map((c) => [c.id, c.summary, c.undoneAt !== null]), `step ${n}`).toEqual(dbList);
@@ -123,7 +155,7 @@ describe("a visitor's view follows the database version exactly", () => {
     expect(visitor.rules).toEqual([]);
     // The transfer steps were refused for the reasons their comments give, not merely refused alike.
     const laterFirst = "error: a later correction changed the same transactions; undo that one first";
-    expect(outcomes.slice(13).map((o) => (o.startsWith("error: [") ? "error: invalid input" : o))).toEqual([
+    expect(outcomes.slice(13, 28).map((o) => (o.startsWith("error: [") ? "error: invalid input" : o))).toEqual([
       "error: this pair has changed; reload the page",
       "ok",
       "error: this transaction is not part of a transfer",
@@ -140,7 +172,48 @@ describe("a visitor's view follows the database version exactly", () => {
       "ok",
       "ok",
     ]);
-    expect(visitorCorrections(visitor, 50).filter((c) => c.summary.startsWith("Not a transfer") || c.summary.startsWith("Linked as")).map((c) => c.id)).toEqual([7, 6, 5]);
+    expect(outcomes.slice(28).map((o) => (o.startsWith("error: [") ? "error: invalid input" : o))).toEqual([
+      "error: invalid input",
+      "error: correction not found",
+      "ok",
+      "ok",
+      "error: this transaction is not part of a transfer",
+      "error: one of these is already part of a transfer",
+      laterFirst,
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      `error: ${NAMED_SINCE}`,
+      "ok",
+      "ok",
+    ]);
+    expect(visitorCorrections(visitor, 50).filter((c) => c.summary.startsWith("Not a transfer") || c.summary.startsWith("Linked as")).map((c) => c.id)).toEqual([10, 9, 8, 7, 6, 5]);
+  });
+
+  it("after 'not a transfer' a visitor is not offered the rejected partner, and is offered a freed side's other candidates", () => {
+    const visitor = newVisitorState("freed", 0);
+    const types = new Map(base.ledger.accounts.map((a) => [a.id, a.type]));
+    const offered = (id: number) => {
+      const all = visitorLedger(base, visitor).transactions;
+      const tx = all.find((t) => t.id === id)!;
+      return linkCandidates(tx, unlinkedByAmount(all).get(-tx.amountCents) ?? [], (accountId) => accountKind(types.get(accountId) ?? "")).map((o) => o.id);
+    };
+    // Two monthly moves to savings of the same amount, a month apart.
+    const [first, second] = base.ledger.transactions.filter((t) => t.originalDescription === "ONLINE TRANSFER TO SAV XXXX4821").slice(-2);
+    expect(second!.amountCents).toBe(first!.amountCents);
+    const { correctionId } = unlinkForVisitor(base, visitor, { transactionId: second!.id, withTransactionId: second!.transferWith! });
+    // Its only possible other side is the one just rejected.
+    expect(offered(second!.id)).toEqual([]);
+    expect(visitorLedger(base, visitor).transactions.find((t) => t.id === second!.id)!.notTransferWith).toEqual([second!.transferWith]);
+    // With the month before freed too, each is offered the other's former partner, never its own.
+    unlinkForVisitor(base, visitor, { transactionId: first!.id, withTransactionId: first!.transferWith! });
+    expect(offered(second!.id)).toEqual([first!.transferWith]);
+    expect(offered(first!.id)).toEqual([second!.transferWith]);
+    // Nothing was paired for the visitor: both stay unlinked until linked by hand.
+    expect(visitorLedger(base, visitor).transactions.filter((t) => [first!.id, second!.id].includes(t.id)).map((t) => t.transferKind)).toEqual([null, null]);
+    expect(base.byId.get(second!.id)!.notTransferWith).toEqual([]);
+    expect(correctionId).toBe(1);
   });
 
   it("recurring decisions and dashboard configuration match too", async () => {
