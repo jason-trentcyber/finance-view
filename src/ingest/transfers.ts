@@ -90,6 +90,12 @@ export function pairByHand(a: Side, b: Side, kindOf: (accountId: string) => Acco
   return { outTransactionId: out.id, inTransactionId: inn.id, kind: kindOfTransfer(kindOf(inn.accountId)) };
 }
 
+/** Whether a category is one matching never pairs: income, spending or a loan payment. Unnamed and transfer categories are not. */
+export function namedOutOfTransfers(categoryId: string | null | undefined): boolean {
+  const kind = getCategory(categoryId)?.kind;
+  return !!kind && kind !== "transfer";
+}
+
 /** How far either side of a transaction to look for its other half when a person links by hand. */
 export const HAND_LINK_WINDOW_DAYS = 31;
 
@@ -122,12 +128,6 @@ export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKin
     .map((c) => c.o);
 }
 
-export function accountKind(type: string): AccountKind {
-  switch (type) {
-    case "checking":
-    case "savings":
-      return "deposit";
-    case "credit_card":
 /**
  * Unlinked transactions by amount, each bucket in the order given, so finding
  * one transaction's possible other sides does not scan the whole history.
@@ -145,6 +145,12 @@ export function unlinkedByAmount<T extends { amountCents: number; transferKind: 
   return index;
 }
 
+export function accountKind(type: string): AccountKind {
+  switch (type) {
+    case "checking":
+    case "savings":
+      return "deposit";
+    case "credit_card":
       return "card";
     case "brokerage":
     case "retirement":

@@ -4,14 +4,14 @@ import { DatabaseSafetyError, isMarkedSynthetic } from "@/db/safety";
 import { annotations, recurringDecisions, rules, type TransferChange } from "@/db/schema";
 import { dashboardConfigSchema, normalizeConfig, type DashboardConfig } from "@/config/dashboard";
 import type { LedgerTransaction } from "@/domain/ledger";
-import { accountKind, pairByHand } from "@/ingest/transfers";
+import { accountKind, namedOutOfTransfers, pairByHand } from "@/ingest/transfers";
 import type { NamingProvider } from "@/naming/provider";
 import { findRule, ruleMatches, type RuleLike } from "@/naming/rules";
 import { correctionInput, CorrectionError, type CorrectionInput } from "@/server/corrections";
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
 import { getDashboardConfig } from "@/server/settings";
-import { linkInput, RELINKED, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
+import { ALREADY_LINKED, linkInput, NAMED_SINCE, RELINKED, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
 
 /*
  * A demo visitor's own changes, kept in memory on top of a shared, read-only
@@ -353,7 +353,8 @@ export function unlinkForVisitor(base: BaseSnapshot, state: VisitorState, raw: U
   if (link.transferWith !== withTransactionId) throw new CorrectionError("this pair has changed; reload the page");
   refuseAtLimit(state);
   const [outTransactionId, inTransactionId] = target.amountCents < 0 ? [transactionId, link.transferWith] : [link.transferWith, transactionId];
-  const change: TransferChange = { action: "unlink", outTransactionId, inTransactionId, kind: link.transferKind };
+  const namedBefore = [outTransactionId, inTransactionId].filter((id) => namedOutOfTransfers(effective(base, state, id)?.categoryId)).sort((a, b) => a - b);
+  const change: TransferChange = { action: "unlink", outTransactionId, inTransactionId, kind: link.transferKind, ...(namedBefore.length && { namedBefore }) };
   setPair(base, state, change, false);
   return { correctionId: recordTransferChange(base, state, change, now) };
 }
@@ -364,7 +365,7 @@ export function linkForVisitor(base: BaseSnapshot, state: VisitorState, raw: Lin
   const a = base.byId.get(transactionId);
   const b = base.byId.get(otherTransactionId);
   if (!a || !b) throw new CorrectionError("transaction not found");
-  if (effectiveLink(base, state, a.id) || effectiveLink(base, state, b.id)) throw new CorrectionError("one of these is already part of a transfer");
+  if (effectiveLink(base, state, a.id) || effectiveLink(base, state, b.id)) throw new CorrectionError(ALREADY_LINKED);
   const types = new Map(base.ledger.accounts.map((acct) => [acct.id, acct.type]));
   const pair = pairByHand(a, b, (id) => accountKind(types.get(id) ?? ""));
   if (typeof pair === "string") throw new CorrectionError(pair);
@@ -386,9 +387,12 @@ export async function undoForVisitor(base: BaseSnapshot, state: VisitorState, co
       throw new CorrectionError("a later correction changed the same transactions; undo that one first");
     }
     if (c.transfer.action === "unlink") {
+      // Decided (#29): as in the database version, an unlink overtaken by a later pairing is final.
       if (effectiveLink(base, state, outTransactionId) || effectiveLink(base, state, inTransactionId)) {
         throw new CorrectionError(RELINKED);
       }
+      const namedBefore = c.transfer.namedBefore;
+      if ([outTransactionId, inTransactionId].some((id) => !namedBefore?.includes(id) && namedOutOfTransfers(effective(base, state, id)?.categoryId))) throw new CorrectionError(NAMED_SINCE);
       setPair(base, state, c.transfer, true);
     } else {
       if (effectiveLink(base, state, outTransactionId)?.transferWith !== inTransactionId) throw new CorrectionError("this pair is no longer linked; undo the later change first");
