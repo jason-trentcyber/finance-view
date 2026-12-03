@@ -136,7 +136,8 @@ describe("the Actions event policy", () => {
    */
   const events = (f: string) => {
     const lines = read(f).split("\n").filter((l) => !/^\s*#/.test(l));
-    expect(lines.filter((l) => l === "on:"), `${f}: \`on:\` must appear once, on a line of its own, with its events as keys beneath it`).toHaveLength(1);
+    // Every top-level `on` key, however written, so a second one written inline cannot go unread.
+    expect(lines.filter((l) => /^["']?on["']?\s*:/.test(l)), `${f}: \`on:\` must appear once, on a line of its own, with its events as keys beneath it`).toEqual(["on:"]);
     const rest = lines.slice(lines.indexOf("on:") + 1);
     const end = rest.findIndex((l) => /^\S/.test(l));
     // A bracket or a string carried on at the left margin would end the block early and drop the events after it.
