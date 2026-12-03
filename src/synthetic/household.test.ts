@@ -42,6 +42,11 @@ describe("synthetic household", () => {
     expect(has(/AUTOPAY PAYMENT - THANK YOU/)).toBe(true);
     expect(has(/REFUND/)).toBe(true);
     expect(has(/LANTERN INVEST ACH CONTRIB/)).toBe(true);
+    // Issue #6: income and a fee posted inside the brokerage, none of it in the flat-price month.
+    const inside = h.transactions.filter((t) => t.accountId === "brokerage" && !/ACH DEPOSIT/.test(t.description));
+    expect(inside.filter((t) => t.amountCents > 0).length).toBe(h.facts.brokerageDividends.dates.length);
+    expect(inside.filter((t) => t.amountCents < 0).map((t) => t.description)).toEqual([h.facts.brokerageFee.description]);
+    expect(inside.some((t) => t.postedOn.startsWith(h.facts.flatPriceMonth))).toBe(false);
 
     const sf = h.transactions.filter((t) => t.description === h.facts.priceChange.description);
     expect(new Set(sf.map((t) => t.amountCents))).toEqual(new Set([-h.facts.priceChange.fromCents, -h.facts.priceChange.toCents]));
