@@ -21,6 +21,7 @@ export interface Category {
 export const CATEGORIES = [
   { id: "salary", name: "Salary", kind: "income" },
   { id: "interest", name: "Interest", kind: "income" },
+  { id: "dividends", name: "Dividends", kind: "income" },
   { id: "other-income", name: "Other income", kind: "income" },
   { id: "groceries", name: "Groceries", kind: "spending" },
   { id: "dining", name: "Dining", kind: "spending" },

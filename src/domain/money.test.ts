@@ -236,7 +236,7 @@ describe("check 5: a deposit shown as a gain", () => {
         { accountId: "brk", asOf: "2026-01-31", balanceCents: 1_000_000, source: "statement" },
         { accountId: "brk", asOf: "2026-02-28", balanceCents: 1_050_000, source: "statement" },
       ],
-      [{ accountId: "brk", postedOn: "2026-02-03", amountCents: 50_000 }],
+      [{ accountId: "brk", postedOn: "2026-02-03", amountCents: 50_000, categoryId: "investment-contribution" }],
     );
     expect(p).toMatchObject({ contributionsCents: 50_000, marketChangeCents: 0, changeCents: 50_000 });
   });
@@ -248,9 +248,43 @@ describe("check 5: a deposit shown as a gain", () => {
         { accountId: "brk", asOf: "2026-01-31", balanceCents: 1_000_000, source: "statement" },
         { accountId: "brk", asOf: "2026-02-28", balanceCents: 1_020_000, source: "statement" },
       ],
-      [{ accountId: "brk", postedOn: "2026-02-03", amountCents: 50_000 }],
+      [{ accountId: "brk", postedOn: "2026-02-03", amountCents: 50_000, categoryId: "investment-contribution" }],
     );
     expect(p).toMatchObject({ contributionsCents: 50_000, marketChangeCents: -30_000, changeCents: 20_000 });
+  });
+
+  // Issue #6: income and fees inside the account are not money the household put in.
+  it("a dividend, interest and a fee inside the account are not contributions; they are change the household did not put in", () => {
+    const [p] = valuationPeriods(
+      "brk",
+      [
+        { accountId: "brk", asOf: "2026-01-31", balanceCents: 1_000_000, source: "statement" },
+        { accountId: "brk", asOf: "2026-02-28", balanceCents: 1_051_800, source: "statement" },
+      ],
+      [
+        { accountId: "brk", postedOn: "2026-02-03", amountCents: 50_000, categoryId: "investment-contribution" },
+        { accountId: "brk", postedOn: "2026-02-10", amountCents: 2_000, categoryId: "dividends" },
+        { accountId: "brk", postedOn: "2026-02-15", amountCents: 300, categoryId: "interest" },
+        { accountId: "brk", postedOn: "2026-02-20", amountCents: -500, categoryId: "fees" },
+      ],
+    );
+    // Prices were flat: the 1,800 the deposit does not explain is the dividend and interest less the fee.
+    expect(p).toMatchObject({ contributionsCents: 50_000, marketChangeCents: 1_800, changeCents: 51_800 });
+  });
+
+  it("a withdrawal is a negative contribution, and a deposit nobody has named yet still counts as one", () => {
+    const [p] = valuationPeriods(
+      "brk",
+      [
+        { accountId: "brk", asOf: "2026-01-31", balanceCents: 1_000_000, source: "statement" },
+        { accountId: "brk", asOf: "2026-02-28", balanceCents: 1_010_000, source: "statement" },
+      ],
+      [
+        { accountId: "brk", postedOn: "2026-02-03", amountCents: 30_000, categoryId: null },
+        { accountId: "brk", postedOn: "2026-02-12", amountCents: -20_000, categoryId: "transfer" },
+      ],
+    );
+    expect(p).toMatchObject({ contributionsCents: 10_000, marketChangeCents: 0 });
   });
 
   it("holds for the seeded brokerage in its flat-price month", () => {
@@ -261,5 +295,32 @@ describe("check 5: a deposit shown as a gain", () => {
     // And every period adds up: change = contributions + market change.
     for (const p of periods) expect(p.changeCents).toBe(p.contributionsCents + p.marketChangeCents);
     expect(periods.filter((p) => p.marketChangeCents !== 0).length).toBeGreaterThan(5);
+  });
+
+  it("the seeded brokerage's contributions equal only the money moved in from checking, with its dividends and fee left out", () => {
+    const { brokerageDividends, brokerageFee, monthlyContributionCents } = household.facts;
+    const inAccount = ledger.transactions.filter((t) => t.accountId === "brokerage");
+    const dividends = inAccount.filter((t) => t.originalDescription === brokerageDividends.description);
+    const fees = inAccount.filter((t) => t.originalDescription === brokerageFee.description);
+    expect(dividends.map((t) => t.categoryId)).toEqual(brokerageDividends.dates.map(() => "dividends"));
+    expect(fees.map((t) => [t.categoryId, t.amountCents])).toEqual([["fees", brokerageFee.amountCents]]);
+
+    // What left checking for the brokerage: the other side of each linked contribution.
+    const sentFromChecking = ledger.transactions
+      .filter((t) => t.accountId === "checking" && t.transferKind === "contribution")
+      .reduce((s, t) => s - t.amountCents, 0);
+    expect(sentFromChecking).toBe(monthlyContributionCents * monthsBetween(household.transactions[0]!.postedOn, household.asOf).length);
+
+    const periods = valuationPeriods("brokerage", ledger.balances, ledger.transactions);
+    const contributions = periods.reduce((s, p) => s + p.contributionsCents, 0);
+    expect(contributions).toBe(sentFromChecking);
+    // Counting every transaction, as before, would overstate what the household put in by exactly the income less the fee.
+    const everything = inAccount.reduce((s, t) => s + t.amountCents, 0);
+    expect(everything - contributions).toBe(brokerageDividends.totalCents + brokerageFee.amountCents);
+    expect(brokerageDividends.totalCents + brokerageFee.amountCents).toBeGreaterThan(0);
+    // A dividend month: the change the household did not put in includes the dividend, and the contribution is still one deposit.
+    const january = periods.find((p) => p.to.startsWith("2026-01"))!;
+    expect(brokerageDividends.dates[0]).toMatch(/^2026-01/);
+    expect(january.contributionsCents).toBe(monthlyContributionCents);
   });
 });

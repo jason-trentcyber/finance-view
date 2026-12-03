@@ -5,6 +5,7 @@
  * It covers October 2025 to the household's "today", 2026-11-28 (14 months),
  * and deliberately includes the cases the money rules have to get right:
  * own-account transfers, card payments, refunds, investment contributions,
+ * dividends and a fee inside the brokerage,
  * a month with flat prices, a subscription whose price changes, one that
  * stops, an annual charge, an account that has gone stale, quarterly-only
  * statements, manual balances, and descriptions no rule matches.
@@ -92,6 +93,9 @@ export interface SyntheticHousehold {
   facts: {
     flatPriceMonth: string;
     monthlyContributionCents: number;
+    /** Posted inside the brokerage, so not money the household put in. None falls in the flat-price month. */
+    brokerageDividends: { description: string; dates: IsoDate[]; totalCents: number };
+    brokerageFee: { description: string; postedOn: IsoDate; amountCents: number };
     priceChange: { description: string; fromCents: number; toCents: number; firstNewCharge: IsoDate };
     stoppedSubscription: { description: string; lastCharge: IsoDate };
     annualCharge: { description: string; dates: IsoDate[]; amountCents: number };
@@ -150,6 +154,8 @@ export const SEED_RULES: SeedRule[] = [
   { pattern: "ACH DEPOSIT FROM HARBOR BANK", readableName: "Contribution from checking", categoryId: "investment-contribution" },
   { pattern: "EMPLOYEE 401K CONTRIB", readableName: "401(k) contribution", categoryId: "investment-contribution" },
   { pattern: "EMPLOYER MATCH", readableName: "Employer 401(k) match", categoryId: "investment-contribution" },
+  { pattern: "DIVIDEND LTMX", readableName: "Lantern Total Market dividend", categoryId: "dividends" },
+  { pattern: "ADVISORY FEE", readableName: "Lantern advisory fee", categoryId: "fees" },
   { pattern: "FRESHMART", readableName: "FreshMart", categoryId: "groceries" },
   { pattern: "CORNER BEAN CAFE", readableName: "Corner Bean Cafe", categoryId: "dining" },
   { pattern: "LUNA TAQUERIA", readableName: "Luna Taqueria", categoryId: "dining" },
@@ -230,6 +236,14 @@ export function generateHousehold(seed: number = DEFAULT_SEED): SyntheticHouseho
   // A transfer the other way, savings back to checking.
   add("savings", "2026-04-10", -300000, "ONLINE TRANSFER TO CHK XXXX1180");
   add("checking", "2026-04-10", 300000, "ONLINE TRANSFER FROM SAV XXXX4821");
+
+  // Inside the brokerage: quarterly dividends paid as cash, and one yearly fee.
+  // Neither is money the household put in. None falls in the flat-price month.
+  const DIVIDEND = "DIVIDEND LTMX LANTERN TOTAL MKT";
+  const DIVIDENDS: [IsoDate, number][] = [["2026-01-20", 18_420], ["2026-04-20", 19_115], ["2026-07-20", 20_360], ["2026-10-20", 21_075]];
+  for (const [d, cents] of DIVIDENDS) add("brokerage", d, cents, DIVIDEND);
+  const FEE = { description: "ADVISORY FEE ANNUAL", postedOn: "2026-02-10" as IsoDate, amountCents: -3_500 };
+  add("brokerage", FEE.postedOn, FEE.amountCents, FEE.description);
 
   // ---- Card purchases ---------------------------------------------------------
   for (const key of months) {
@@ -451,6 +465,8 @@ export function generateHousehold(seed: number = DEFAULT_SEED): SyntheticHouseho
     facts: {
       flatPriceMonth: FLAT_MONTH,
       monthlyContributionCents: CONTRIBUTION,
+      brokerageDividends: { description: DIVIDEND, dates: DIVIDENDS.map(([d]) => d), totalCents: DIVIDENDS.reduce((s, [, c]) => s + c, 0) },
+      brokerageFee: FEE,
       priceChange: { description: "STREAMFLIX.COM 800-555-0199", fromCents: STREAMFLIX_OLD, toCents: STREAMFLIX_NEW, firstNewCharge: STREAMFLIX_CHANGE },
       stoppedSubscription: { description: "IRONWORKS GYM MEMBERSHIP", lastCharge: GYM_LAST },
       annualCharge: { description: "CLOUDVAULT ANNUAL PLAN", dates: CLOUDVAULT_DATES, amountCents: CLOUDVAULT },

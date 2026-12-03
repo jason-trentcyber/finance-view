@@ -1,3 +1,4 @@
+import { getCategory } from "./categories";
 import type { IsoDate } from "./dates";
 import type { LedgerBalance, LedgerHolding, LedgerTransaction } from "./ledger";
 
@@ -7,11 +8,14 @@ import type { LedgerBalance, LedgerHolding, LedgerTransaction } from "./ledger";
  *
  *   change in value = contributions + market change
  *
- * Contributions are every transaction posted to the account in the period
- * (deposits in, withdrawals out); purchases inside the account are not
- * transactions here, so they move no value. A deposit is a contribution, not a
- * gain. Nothing here is a return: returns would need time-weighting, which is
- * out of scope (REQUIREMENTS.md section 9).
+ * Contributions are the money moved into or out of the account from outside
+ * in the period (deposits in, withdrawals out). A deposit is a contribution,
+ * not a gain. A dividend, an interest payment or a fee posted inside the
+ * account is not money the household put in or took out, so it is left out of
+ * contributions and stays in the change they do not explain. Purchases inside
+ * the account are not transactions here, so they move no value. Nothing here
+ * is a return: returns would need time-weighting, which is out of scope
+ * (REQUIREMENTS.md section 9).
  */
 export interface ValuationPeriod {
   accountId: string;
@@ -26,13 +30,25 @@ export interface ValuationPeriod {
   changeCents: number;
 }
 
+/**
+ * Whether a transaction posted to an investment account is money moved in or
+ * out from outside. One named as income (a dividend, interest) or as spending
+ * (a fee) arose inside the account. Anything else is a contribution, one that
+ * has no category yet included: an unrecognised line is far more often a
+ * deposit than a dividend, and it is waiting for review either way.
+ */
+export function isContribution(tx: Pick<LedgerTransaction, "categoryId">): boolean {
+  const kind = getCategory(tx.categoryId)?.kind;
+  return kind !== "income" && kind !== "spending";
+}
+
 export function valuationPeriods(
   accountId: string,
   balances: readonly LedgerBalance[],
-  transactions: readonly Pick<LedgerTransaction, "accountId" | "postedOn" | "amountCents">[],
+  transactions: readonly Pick<LedgerTransaction, "accountId" | "postedOn" | "amountCents" | "categoryId">[],
 ): ValuationPeriod[] {
   const vals = balances.filter((b) => b.accountId === accountId).sort((a, b) => (a.asOf < b.asOf ? -1 : 1));
-  const txs = transactions.filter((t) => t.accountId === accountId);
+  const txs = transactions.filter((t) => t.accountId === accountId && isContribution(t));
   const out: ValuationPeriod[] = [];
   for (let i = 1; i < vals.length; i++) {
     const prev = vals[i - 1]!;
