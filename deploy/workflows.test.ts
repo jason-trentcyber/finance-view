@@ -119,25 +119,28 @@ describe("workflows", () => {
   });
 });
 
-// Issue #24: GitHub blocks pull_request_target in a public repository that has no event policy of its own, and
-// a blocked workflow never sets the required "Review agent" status. The policy lists the events allowed to start
-// a workflow, so a workflow on any other event would not start either.
+// Issue #24: GitHub's documentation ("Securely using pull_request_target") says pull_request_target is blocked in
+// a public repository that has no event policy of its own, and a workflow that does not start never sets the
+// required "Review agent" status. The policy lists the events allowed to start a workflow, so by the same
+// documentation a workflow on any other event would not start either; that direction has not been tried here.
 describe("the Actions event policy", () => {
   const policy = JSON.parse(readFileSync(path.resolve(__dirname, "../.github/policies/actions-events.json"), "utf8")) as {
     enforcement: string;
-    conditions?: unknown;
+    conditions?: { workflow_path?: { include: string[]; exclude: string[] } };
     rules: { type: string; parameters?: { allowed_events?: string[] } }[];
   };
   /**
    * The events a workflow starts on: the keys one level under its `on:`. Read as text, since no YAML parser is a
-   * dependency here, so a workflow must write `on:` as a block with two-space keys; any other form fails below.
+   * dependency here, so a workflow must write `on:` once, as a block with two-space keys, ended by the next
+   * top-level key; any other form fails below instead of hiding an event.
    */
   const events = (f: string) => {
     const lines = read(f).split("\n").filter((l) => !/^\s*#/.test(l));
-    const start = lines.indexOf("on:");
-    expect(start, `${f}: \`on:\` must be on a line of its own, with its events as keys beneath it`).toBeGreaterThan(-1);
-    const rest = lines.slice(start + 1);
+    expect(lines.filter((l) => l === "on:"), `${f}: \`on:\` must appear once, on a line of its own, with its events as keys beneath it`).toHaveLength(1);
+    const rest = lines.slice(lines.indexOf("on:") + 1);
     const end = rest.findIndex((l) => /^\S/.test(l));
+    // A bracket or a string carried on at the left margin would end the block early and drop the events after it.
+    if (end !== -1) expect(rest[end], `${f}: the trigger block must end at a top-level key`).toMatch(/^[a-z-]+:/);
     const block = end === -1 ? rest : rest.slice(0, end);
     // Every line at the first level of the block is an event key; anything else at that level is a form this cannot read.
     const firstLevel = block.filter((l) => /^ {1,2}\S/.test(l));
@@ -152,8 +155,8 @@ describe("the Actions event policy", () => {
     expect(policy.rules.map((r) => r.type)).toEqual(["restrict_action_events"]);
     expect(policy.rules[0]!.parameters?.allowed_events).toEqual(used);
     expect(policy.enforcement).toBe("active");
-    // No conditions: the policy covers every workflow file.
-    expect(policy.conditions).toBeUndefined();
+    // The policy covers every workflow file. Written out because GitHub returns it this way.
+    expect(policy.conditions).toEqual({ workflow_path: { include: ["~ALL"], exclude: [] } });
   });
 });
 
