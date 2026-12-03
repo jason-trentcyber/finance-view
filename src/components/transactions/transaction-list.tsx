@@ -4,7 +4,7 @@ import { formatDate } from "@/domain/dates";
 import type { LedgerAccount, LedgerTransaction } from "@/domain/ledger";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { accountKind, linkCandidates } from "@/ingest/transfers";
+import { accountKind, linkCandidates, unlinkedByAmount } from "@/ingest/transfers";
 import { suggestPattern } from "@/server/corrections";
 import { CorrectDialog, type TransferSide } from "./correct-dialog";
 
@@ -21,9 +21,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
   const types = new Map(accounts.map((a) => [a.id, a.type]));
   const kindOf = (accountId: string) => accountKind(types.get(accountId) ?? "");
   const byId = new Map(all.map((t) => [t.id, t]));
-  // Unlinked transactions by amount, so finding a row's possible other sides does not scan the whole history per row.
-  const unlinkedByAmount = new Map<number, LedgerTransaction[]>();
-  for (const t of all) if (!t.transferKind) unlinkedByAmount.set(t.amountCents, [...(unlinkedByAmount.get(t.amountCents) ?? []), t]);
+  const unlinked = unlinkedByAmount(all);
   const side = (t: LedgerTransaction): TransferSide => ({
     id: t.id,
     account: names.get(t.accountId) ?? t.accountId,
@@ -34,45 +32,54 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
   const transferOf = (t: LedgerTransaction) => {
     const other = t.transferWith === null ? undefined : byId.get(t.transferWith);
     if (t.transferKind && other) return { linked: { label: TRANSFER_LABEL[t.transferKind], with: side(other) } };
-    return { candidates: linkCandidates(t, unlinkedByAmount.get(-t.amountCents) ?? [], kindOf).map(side) };
+    // `freed`: the person said its last pairing was not a transfer, so its real other side may be among these.
+    return { candidates: linkCandidates(t, unlinked.get(-t.amountCents) ?? [], kindOf).map(side), freed: t.notTransferWith.length > 0 };
   };
   if (transactions.length === 0) return <p className="py-8 text-center text-muted-foreground">Nothing here.</p>;
   return (
     <ul className="divide-y divide-border/70 border-y border-border/70" data-testid="transaction-list">
-      {transactions.map((t) => (
-        <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3" data-testid="transaction">
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              {t.readableName ? (
-                <span className="truncate font-medium">{t.readableName}</span>
-              ) : (
-                <Badge variant="outline" className="border-status-warning/40 bg-status-warning-bg text-status-warning">
-                  Unnamed
-                </Badge>
-              )}
-              {t.status === "manual" ? <span className="text-xs text-muted-foreground">corrected</span> : null}
+      {transactions.map((t) => {
+        const transfer = transferOf(t);
+        return (
+          <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3" data-testid="transaction">
+            <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                {t.readableName ? (
+                  <span className="truncate font-medium">{t.readableName}</span>
+                ) : (
+                  <Badge variant="outline" className="border-status-warning/40 bg-status-warning-bg text-status-warning">
+                    Unnamed
+                  </Badge>
+                )}
+                {t.status === "manual" ? <span className="text-xs text-muted-foreground">corrected</span> : null}
+                {"candidates" in transfer && transfer.freed && transfer.candidates.length > 0 ? (
+                  <span className="text-xs text-muted-foreground" data-testid="other-side-hint">
+                    possible other side to link
+                  </span>
+                ) : null}
+              </div>
+              <div className="truncate font-mono text-xs text-muted-foreground" title="The bank's original description">
+                {t.originalDescription}
+              </div>
+              <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                <span>{formatDate(t.postedOn)}</span>
+                <span>·</span>
+                <span className="truncate">{names.get(t.accountId)}</span>
+                <span>·</span>
+                <span>{t.transferKind ? TRANSFER_LABEL[t.transferKind] : t.categoryId ? categoryName(t.categoryId) : "No category"}</span>
+              </div>
             </div>
-            <div className="truncate font-mono text-xs text-muted-foreground" title="The bank's original description">
-              {t.originalDescription}
+            <div className="flex flex-col items-end gap-1">
+              <span className={cn("tabular-nums", t.amountCents > 0 && "text-status-good")}>{money(t.amountCents, { signed: true })}</span>
+              <CorrectDialog
+                tx={{ id: t.id, originalDescription: t.originalDescription, readableName: t.readableName, categoryId: getCategory(t.categoryId)?.id ?? null, suggestedPattern: suggestPattern(t.originalDescription) }}
+                label={t.readableName ? "Correct" : "Name it"}
+                transfer={transfer}
+              />
             </div>
-            <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-              <span>{formatDate(t.postedOn)}</span>
-              <span>·</span>
-              <span className="truncate">{names.get(t.accountId)}</span>
-              <span>·</span>
-              <span>{t.transferKind ? TRANSFER_LABEL[t.transferKind] : t.categoryId ? categoryName(t.categoryId) : "No category"}</span>
-            </div>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <span className={cn("tabular-nums", t.amountCents > 0 && "text-status-good")}>{money(t.amountCents, { signed: true })}</span>
-            <CorrectDialog
-              tx={{ id: t.id, originalDescription: t.originalDescription, readableName: t.readableName, categoryId: getCategory(t.categoryId)?.id ?? null, suggestedPattern: suggestPattern(t.originalDescription) }}
-              label={t.readableName ? "Correct" : "Name it"}
-              transfer={transferOf(t)}
-            />
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }

@@ -199,13 +199,37 @@ function setPair(base: BaseSnapshot, state: VisitorState, change: TransferChange
 
 // ---- reads ----------------------------------------------------------------
 
+/**
+ * The pairs this visitor has said are not a transfer, by each side: every
+ * "not a transfer" still in place. The database keeps these as rows in
+ * transfer_exclusions; here they are read off the corrections, which comes
+ * to the same pairs because a correction is only undone newest first.
+ */
+function notTransfers(state: VisitorState): Map<number, number[]> {
+  const not = new Map<number, number[]>();
+  for (const c of state.corrections) {
+    if (c.undoneAt || c.transfer?.action !== "unlink") continue;
+    for (const [id, other] of [
+      [c.transfer.outTransactionId, c.transfer.inTransactionId],
+      [c.transfer.inTransactionId, c.transfer.outTransactionId],
+    ] as const) {
+      const list = not.get(id) ?? [];
+      if (!list.includes(other)) not.set(id, [...list, other]);
+    }
+  }
+  return not;
+}
+
 export function visitorLedger(base: BaseSnapshot, state: VisitorState | undefined): Ledger {
-  if (!state || (state.annotations.size === 0 && state.links.size === 0)) return base.ledger;
+  if (!state) return base.ledger;
+  const not = notTransfers(state);
+  if (state.annotations.size === 0 && state.links.size === 0 && not.size === 0) return base.ledger;
   return {
     ...base.ledger,
     transactions: base.ledger.transactions.map((t) => {
-      if (!state.annotations.has(t.id) && !state.links.has(t.id)) return t;
+      if (!state.annotations.has(t.id) && !state.links.has(t.id) && !not.has(t.id)) return t;
       let out = t;
+      if (not.has(t.id)) out = { ...out, notTransferWith: [...new Set([...t.notTransferWith, ...not.get(t.id)!])].sort((a, b) => a - b) };
       if (state.annotations.has(t.id)) {
         const a = state.annotations.get(t.id)!;
         out = { ...out, readableName: a?.readableName ?? null, categoryId: a?.categoryId ?? null, status: a?.status ?? null };
@@ -318,7 +342,8 @@ function recordTransferChange(base: BaseSnapshot, state: VisitorState, change: T
 /**
  * As unlinkTransfer in src/server/transfers.ts, against this visitor's view.
  * The demo imports nothing after its snapshot, so there is no later matching
- * to keep the pair out of, and no exclusion to record.
+ * to keep the pair out of and no exclusion row; the correction itself is the
+ * record that keeps each side from being offered the other (notTransfers).
  */
 export function unlinkForVisitor(base: BaseSnapshot, state: VisitorState, raw: UnlinkInput, now = new Date()) {
   const { transactionId, withTransactionId } = unlinkInput.parse(raw);

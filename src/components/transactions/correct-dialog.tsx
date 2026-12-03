@@ -31,7 +31,7 @@ export interface TransferSide {
 }
 
 /** Either the pair this transaction is linked in, or the transactions it could be linked to. */
-export type TransferInfo = { linked: { label: string; with: TransferSide } } | { candidates: TransferSide[] };
+export type TransferInfo = { linked: { label: string; with: TransferSide } } | { candidates: TransferSide[]; freed?: boolean };
 
 /** Corrects how a transaction reads. The bank's description, amount and date are shown, never editable. */
 export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: CorrectableTransaction; label?: string; transfer?: TransferInfo }) {
@@ -170,7 +170,11 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
             </div>
           ) : transfer && transfer.candidates.length > 0 ? (
             <div className="grid gap-2 rounded-md border border-border p-3 text-sm" data-testid="transfer-candidates">
-              <p>A move between your own accounts? Link it to its other side, and neither will count as income or spending.</p>
+              <p>
+                {transfer.freed
+                  ? "You said this was not a transfer with the transaction it was paired with. If its real other side is here, link them, and neither will count as income or spending."
+                  : "A move between your own accounts? Link it to its other side, and neither will count as income or spending."}
+              </p>
               <ul className="grid gap-2">
                 {transfer.candidates.map((c) => (
                   <li key={c.id} className="flex items-center justify-between gap-3">
