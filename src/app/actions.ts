@@ -8,7 +8,7 @@ import { correctTransaction, CorrectionError, undoCorrection, type CorrectionInp
 import { demoBase, forgetVisitor, isDemo, visitorForWrite, visitorStore } from "@/server/demo";
 import { setRecurringDecision } from "@/server/recurring";
 import { saveDashboardConfig } from "@/server/settings";
-import { linkTransfer, unlinkTransfer } from "@/server/transfers";
+import { linkTransfer, rowId, unlinkTransfer } from "@/server/transfers";
 
 /*
  * Every write the interface can make. None touches the bank's record: the
@@ -83,7 +83,7 @@ export async function linkTransferAction(transactionId: number, otherTransaction
 
 export async function undoAction(correctionId: number): Promise<Result> {
   try {
-    if (!Number.isInteger(correctionId) || correctionId <= 0) return { ok: false, error: "Unknown correction." };
+    if (!rowId.safeParse(correctionId).success) return { ok: false, error: "Unknown correction." };
     if (isDemo()) await asVisitor((base, state) => undoForVisitor(base, state, correctionId, defaultNamingProvider()));
     else await undoCorrection(await getDb(), correctionId);
     revalidatePath("/", "layout");
