@@ -128,11 +128,21 @@ describe("the Actions event policy", () => {
     conditions?: unknown;
     rules: { type: string; parameters?: { allowed_events?: string[] } }[];
   };
-  /** The events a workflow starts on: the keys one level under its `on:`. */
+  /**
+   * The events a workflow starts on: the keys one level under its `on:`. Read as text, since no YAML parser is a
+   * dependency here, so a workflow must write `on:` as a block with two-space keys; any other form fails below.
+   */
   const events = (f: string) => {
-    const text = read(f);
-    const block = text.slice(text.indexOf("\non:\n") + 5).split(/\n(?=\S)/)[0]!;
-    return [...block.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]!);
+    const lines = read(f).split("\n").filter((l) => !/^\s*#/.test(l));
+    const start = lines.indexOf("on:");
+    expect(start, `${f}: \`on:\` must be on a line of its own, with its events as keys beneath it`).toBeGreaterThan(-1);
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((l) => /^\S/.test(l));
+    const block = end === -1 ? rest : rest.slice(0, end);
+    // Every line at the first level of the block is an event key; anything else at that level is a form this cannot read.
+    const firstLevel = block.filter((l) => /^ {1,2}\S/.test(l));
+    for (const l of firstLevel) expect(l, `${f}: unreadable trigger line`).toMatch(/^ {2}[a-z_]+:/);
+    return firstLevel.map((l) => l.trim().split(":")[0]!);
   };
 
   it("allows exactly the events the workflows start on, for every workflow, and is enforced", () => {
