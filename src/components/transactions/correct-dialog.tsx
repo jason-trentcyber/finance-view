@@ -43,6 +43,9 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
   const [pattern, setPattern] = useState(tx.suggestedPattern);
   const [match, setMatch] = useState<"contains" | "exact">("contains");
   const [pending, start] = useTransition();
+  // An unlink or a link has its own pending state, so Save only reads "Saving…" for a save.
+  const [changing, startChange] = useTransition();
+  const busy = pending || changing;
 
   const saved = (message: string, correctionId: number) => {
     setOpen(false);
@@ -79,7 +82,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
   };
 
   const changeTransfer = (action: () => ReturnType<typeof linkTransferAction>, message: string) =>
-    start(async () => {
+    startChange(async () => {
       const r = await action();
       if (r.ok) saved(message, r.value.correctionId);
       else {
@@ -163,10 +166,13 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
                 <span className="tabular-nums">{transfer.linked.with.amount}</span>). Neither side counts as income or spending.
               </p>
               <div>
-                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => changeTransfer(() => unlinkTransferAction(tx.id, transfer.linked.with.id), "No longer a transfer")} data-testid="unlink-transfer">
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => changeTransfer(() => unlinkTransferAction(tx.id, transfer.linked.with.id), "No longer a transfer")} data-testid="unlink-transfer">
                   Not a transfer
                 </Button>
               </div>
+              <p className="text-muted-foreground" data-testid="unlink-note">
+                This separates these two only. A later import may pair this transaction with a different one of the same amount; naming it as income, spending or a loan payment prevents that.
+              </p>
             </div>
           ) : transfer && transfer.candidates.length > 0 ? (
             <div className="grid gap-2 rounded-md border border-border p-3 text-sm" data-testid="transfer-candidates">
@@ -186,7 +192,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
                       variant="outline"
                       size="sm"
                       className="shrink-0"
-                      disabled={pending}
+                      disabled={busy}
                       aria-label={`Link to ${c.description}, ${c.account}, ${c.date}`}
                       onClick={() => changeTransfer(() => linkTransferAction(tx.id, c.id), "Linked")}
                       data-testid="link-transfer"
@@ -199,7 +205,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
             </div>
           ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={pending || !name.trim() || !category} data-testid="save-correction">
+            <Button type="submit" disabled={busy || !name.trim() || !category} data-testid="save-correction">
               {pending ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
