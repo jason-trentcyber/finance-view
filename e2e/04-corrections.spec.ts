@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { freeTwoSavingsTransfers, undoRecentCorrections } from "./helpers";
 
 // Checks 8 and 9 in the interface.
 
@@ -44,8 +45,16 @@ test("a correction with a rule names the transaction and leaves the queue; undo 
   await expect(page.getByTestId("transaction")).toHaveCount(5);
 });
 
-// Issue #5: a wrong transfer pairing can be corrected, and a missed one made.
-test("a card payment can be marked as not a transfer and linked again by hand; undoing both puts the pair back", async ({ page }) => {
+/** Holds every write back for a moment, so what a button reads while its request is pending can be seen. */
+async function slowWrites(page: Page) {
+  await page.route("**/*", async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 1_500));
+    await route.continue();
+  });
+}
+
+// Issue #5: a wrong transfer pairing can be corrected. Issue #29: the pair just rejected is not offered back.
+test("a card payment can be marked as not a transfer; the rejected partner is not offered again; undo puts the pair back", async ({ page }) => {
   await page.goto("/transactions?q=SUMMIT+CARD+SVCS+ONLINE+PMT");
   // The newest payment has not reached the card yet, so it has no pair; the one before it does.
   const payment = page.getByTestId("transaction").nth(1);
@@ -55,30 +64,79 @@ test("a card payment can be marked as not a transfer and linked again by hand; u
 
   await payment.getByTestId("correct").click();
   await expect(dialog.getByTestId("transfer-pair")).toContainText("Card payment, paired with Card payment received (Travel card");
+  // What "Not a transfer" does not do is said next to it.
+  await expect(dialog.getByTestId("unlink-note")).toHaveText(
+    "This separates these two only. A later import may pair this transaction with a different one of the same amount; naming it as income, spending or a loan payment prevents that.",
+  );
+
+  // While the unlink is pending nothing else can be pressed, and Save does not claim to be saving.
+  const save = dialog.getByTestId("save-correction");
+  await expect(save).toBeEnabled();
+  await slowWrites(page);
   await dialog.getByTestId("unlink-transfer").click();
+  await expect(dialog.getByTestId("unlink-transfer")).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveText("Save");
   await expect(dialog).toBeHidden();
+  await page.unroute("**/*");
   await expect(recent).toContainText("Not a transfer: SUMMIT CARD SVCS ONLINE PMT and ONLINE PAYMENT RECEIVED");
 
-  // No longer paired, so the dialog offers the other side to link by hand.
+  // No longer paired. Its only possible other side is the one just rejected, so nothing is offered.
   await payment.getByTestId("correct").click();
+  await expect(save).toBeVisible();
   await expect(dialog.getByTestId("transfer-pair")).toHaveCount(0);
-  const candidate = dialog.getByTestId("transfer-candidates").getByRole("listitem").filter({ hasText: "Travel card" });
-  await expect(candidate).toHaveCount(1);
-  await candidate.getByTestId("link-transfer").click();
-  await expect(dialog).toBeHidden();
-  await expect(recent).toContainText("Linked as a card payment: SUMMIT CARD SVCS ONLINE PMT and ONLINE PAYMENT RECEIVED");
+  await expect(dialog.getByTestId("transfer-candidates")).toHaveCount(0);
+  await expect(payment.getByTestId("other-side-hint")).toHaveCount(0);
 
-  // Undo the link, then the unlink: the original pair is back, and the bank's amount never moved.
-  const linked = recent.getByRole("listitem").filter({ hasText: "Linked as a card payment" });
-  const unlinked = recent.getByRole("listitem").filter({ hasText: "Not a transfer" });
-  await linked.getByRole("button", { name: "Undo" }).click();
-  await expect(linked).toContainText("undone");
-  await payment.getByTestId("correct").click();
-  await expect(dialog.getByTestId("transfer-candidates")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await unlinked.getByRole("button", { name: "Undo" }).click();
-  await expect(unlinked).toContainText("undone");
+  // A save, on the other hand, does read "Saving…" while it is pending.
+  await slowWrites(page);
+  await save.click();
+  await expect(save).toHaveText("Saving…");
+  await expect(dialog).toBeHidden();
+  await page.unroute("**/*");
+
+  // Undo the save, then the unlink: the original pair is back, and the bank's amount never moved.
+  await undoRecentCorrections(page);
   await payment.getByTestId("correct").click();
   await expect(dialog.getByTestId("transfer-pair")).toContainText("Travel card");
   await expect(payment.locator(".tabular-nums").first()).toHaveText(amount);
+});
+
+// Issue #29: after "Not a transfer" a freed side is pointed at its likely real other side, and can be linked to it by hand.
+test("a freed side is offered another transaction of the same amount, never the one rejected, and can be linked to it; undo puts both pairs back", async ({ page }) => {
+  const dialog = page.getByRole("dialog");
+  const recent = page.getByTestId("recent-corrections");
+  const november = page.getByTestId("transaction").nth(0);
+  const october = page.getByTestId("transaction").nth(1);
+  await freeTwoSavingsTransfers(page);
+  await expect(november).toContainText("Nov 16, 2026");
+  await expect(october).toContainText("Oct 16, 2026");
+
+  // Both rows say there is something to link, and nothing was paired for the person.
+  await expect(november.getByTestId("other-side-hint")).toHaveText("possible other side to link");
+  await expect(october.getByTestId("other-side-hint")).toBeVisible();
+  await expect(november).not.toContainText("Own-account transfer");
+
+  await november.getByTestId("correct").click();
+  const candidates = dialog.getByTestId("transfer-candidates");
+  await expect(candidates).toContainText("You said this was not a transfer with the transaction it was paired with. If its real other side is here, link them");
+  // October's arrival in savings is offered; November's own, just rejected, is not.
+  await expect(candidates.getByRole("listitem")).toHaveCount(1);
+  await expect(candidates.getByRole("listitem")).toContainText("Oct 16, 2026");
+  await candidates.getByTestId("link-transfer").click();
+  await expect(dialog).toBeHidden();
+  await expect(recent).toContainText("Linked as an own-account transfer: ONLINE TRANSFER TO SAV XXXX4821 and ONLINE TRANSFER FROM CHK XXXX1180");
+  await expect(november).toContainText("Own-account transfer");
+  await expect(november.getByTestId("other-side-hint")).toHaveCount(0);
+  await november.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-pair")).toContainText("Oct 16, 2026");
+  await page.keyboard.press("Escape");
+
+  // Undo the link and both unlinks: November is paired with November's again.
+  await undoRecentCorrections(page);
+  await november.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-pair")).toContainText("Nov 16, 2026");
+  await page.keyboard.press("Escape");
+  await october.getByTestId("correct").click();
+  await expect(dialog.getByTestId("transfer-pair")).toContainText("Oct 16, 2026");
 });

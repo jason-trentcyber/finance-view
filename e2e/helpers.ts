@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /**
  * Everything on the page that scrolls sideways: the document itself, or any
@@ -77,4 +77,35 @@ export async function widgetOverflow(page: Page): Promise<string[]> {
     }
     return found;
   });
+}
+
+/** Search that lists the monthly moves from checking to savings, newest first: the same amount every month. */
+export const SAVINGS_TRANSFERS = "/transactions?q=ONLINE+TRANSFER+TO+SAV";
+
+/**
+ * Marks the two newest savings transfers as not transfers, which is the only
+ * way the synthetic household shows a list of possible other sides: each
+ * freed side can then be linked to the other month's. Leaves the page on the
+ * search, with both dialogs closed.
+ */
+export async function freeTwoSavingsTransfers(page: Page) {
+  await page.goto(SAVINGS_TRANSFERS);
+  const dialog = page.getByRole("dialog");
+  for (const nth of [0, 1]) {
+    await page.getByTestId("transaction").nth(nth).getByTestId("correct").click();
+    await dialog.getByTestId("unlink-transfer").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("recent-corrections").getByRole("button", { name: "Undo" })).toHaveCount(nth + 1);
+  }
+}
+
+/** Undoes every correction still in place on the transactions page, newest first. */
+export async function undoRecentCorrections(page: Page) {
+  // While a dialog is open, or still closing, the page behind it is hidden from role queries and no button would be found.
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const undo = page.getByTestId("recent-corrections").getByRole("button", { name: "Undo" });
+  for (let left = await undo.count(); left > 0; left--) {
+    await undo.first().click();
+    await expect(undo).toHaveCount(left - 1);
+  }
 }
