@@ -13,7 +13,7 @@ describe("check 10: configuration lost", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "fv-settings-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("hidden and reordered widgets, an account filter and a date range survive closing and reopening the database", async () => {
+  it("hidden and reordered widgets, an account filter, a date range and an account left out of net worth survive closing and reopening the database", async () => {
     const first = await openDb({ url: "", dir });
     await seedSynthetic(first.db);
     expect(await getDashboardConfig(first.db)).toEqual(DEFAULT_CONFIG);
@@ -26,7 +26,7 @@ describe("check 10: configuration lost", () => {
         { id: "investments", visible: false },
         { id: "accounts", visible: true },
       ],
-      filter: { accountIds: ["checking", "card-everyday"], range: { from: "2026-03", to: "2026-08" } },
+      filter: { accountIds: ["checking", "card-everyday"], range: { from: "2026-03", to: "2026-08" }, notInNetWorth: ["card-everyday"] },
     };
     await saveDashboardConfig(first.db, config);
     await first.close();

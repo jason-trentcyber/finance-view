@@ -26,6 +26,8 @@ export const dashboardConfigSchema = z
         accountIds: z.array(z.string().min(1).max(64)).max(100).nullable(),
         /** Inclusive month range; null means everything there is. */
         range: z.object({ from: monthKey, to: monthKey }).strict().refine((r) => r.from <= r.to, "from is after to").nullable(),
+        /** Accounts left out of net worth only. They still show everywhere else. A configuration saved before this existed has none. */
+        notInNetWorth: z.array(z.string().min(1).max(64)).max(100).default([]),
       })
       .strict(),
   })
@@ -35,7 +37,7 @@ export type DashboardConfig = z.infer<typeof dashboardConfigSchema>;
 
 export const DEFAULT_CONFIG: DashboardConfig = {
   widgets: WIDGETS.map((w) => ({ id: w.id, visible: true })),
-  filter: { accountIds: null, range: null },
+  filter: { accountIds: null, range: null, notInNetWorth: [] },
 };
 
 /**

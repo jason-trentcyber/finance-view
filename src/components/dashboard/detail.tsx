@@ -85,12 +85,17 @@ export function AccountsDetail({ d }: { d: DashboardData }) {
   return (
     <Section title="Accounts" aside={`${d.accountRows.length}`} data-testid="accounts-list">
       <ul className="divide-y divide-border/60">
-        {d.accountRows.map(({ account, latest, freshness }) => (
+        {d.accountRows.map(({ account, latest, freshness, inNetWorth }) => (
           <li key={account.id} className="flex items-start justify-between gap-3 py-2" data-testid={`account-${account.id}`}>
             <div className="min-w-0">
               <div className="truncate font-medium">{account.name}</div>
               {account.source === "synced" ? <div className="truncate text-sm text-muted-foreground">{account.institution}</div> : null}
               <FreshnessNote account={account} freshness={freshness} />
+              {inNetWorth ? null : (
+                <div className="text-sm text-muted-foreground" data-testid="not-in-net-worth">
+                  Not counted in net worth
+                </div>
+              )}
             </div>
             <div className="shrink-0 text-right">
               {latest ? <Amount cents={account.class === "liability" ? -latest.balanceCents : latest.balanceCents} /> : <span className="text-sm text-muted-foreground">No balance</span>}
