@@ -28,7 +28,7 @@ const NAV = [
   { href: "/investments", label: "Investments", icon: ChartLine },
 ] as const;
 
-export function AppSidebar({ reviewCount, today }: { reviewCount: number; today: string }) {
+export function AppSidebar({ reviewCount, today, synthetic }: { reviewCount: number; today: string; synthetic: boolean }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   return (
@@ -37,7 +37,9 @@ export function AppSidebar({ reviewCount, today }: { reviewCount: number; today:
         <Link href="/" className="font-serif text-2xl text-navy" onClick={() => setOpenMobile(false)}>
           Finance view
         </Link>
-        <p className="text-sm text-muted-foreground">Synthetic household · read-only</p>
+        <p className="text-sm text-muted-foreground" data-testid="household-label">
+          {synthetic ? "Synthetic household" : "Your household"} · read-only
+        </p>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>

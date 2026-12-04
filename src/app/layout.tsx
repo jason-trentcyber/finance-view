@@ -28,7 +28,7 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const household = await getHousehold();
-  const [reviewCount, today] = await Promise.all([household.reviewCount(), household.today()]);
+  const [reviewCount, today, synthetic] = await Promise.all([household.reviewCount(), household.today(), household.synthetic()]);
   const demo = isDemo();
   return (
     // data-theme is set on <html> by THEME_SCRIPT before React hydrates, so React is told not to compare it.
@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <SidebarProvider>
-          <AppSidebar reviewCount={reviewCount} today={formatDate(today)} />
+          <AppSidebar reviewCount={reviewCount} today={formatDate(today)} synthetic={synthetic} />
           <SidebarInset className="min-w-0 bg-background" style={demo ? ({ "--demo-notice": "3.5rem" } as React.CSSProperties) : undefined}>
             {demo ? <DemoNotice idleHours={Number(process.env.FV_DEMO_IDLE_HOURS) || 24} /> : null}
             <header className="flex h-12 items-center gap-2 border-b px-4 md:hidden">
