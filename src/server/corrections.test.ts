@@ -1,3 +1,4 @@
+import { ruleMatches } from "@/naming/rules";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import { openTestDb, type DbHandle } from "@/db/client";
@@ -114,3 +115,23 @@ describe("check 7 through the application path", () => {
     expect(await snapshot()).toEqual(before);
   });
 });
+
+describe("the suggested rule pattern", () => {
+  it("always matches the description it was suggested for", () => {
+    const cases: [string, string][] = [
+      ["SQ *MRKT STALL 7", "SQ MRKT STALL"],
+      ["ACH INVENTED EMPLOYER 4471 PAYROLL", "ACH INVENTED EMPLOYER"],
+      ["0091 PAYROLL INVENTED EMPLOYER", "PAYROLL INVENTED EMPLOYER"],
+      ["ACH 12 INVENTED EMPLOYER PAYROLL 99 X", "INVENTED EMPLOYER PAYROLL"],
+      ["CORNER BEAN CAFE", "CORNER BEAN CAFE"],
+      ["A1 B2 C3", "A1 B2 C3"],
+      ["TO 4471 AB", "TO 4471 AB"],
+    ];
+    for (const [description, expected] of cases) {
+      const pattern = suggestPattern(description);
+      expect(pattern, description).toBe(expected);
+      expect(ruleMatches({ pattern, match: "contains" }, description), description).toBe(true);
+    }
+  });
+});
+
