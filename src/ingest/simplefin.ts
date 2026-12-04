@@ -10,8 +10,8 @@ import { addDays, type IsoDate } from "@/domain/dates";
  * and never placed in a URL, a log line or an error message.
  */
 
-/** The Bridge refuses a request whose date range is longer than this. */
-export const MAX_WINDOW_DAYS = 90;
+/** The longest date range asked for in one request. The Bridge refuses more than 90 days and reports more than 45 as a problem. */
+export const MAX_WINDOW_DAYS = 45;
 /** The history asked for the first time an account is seen (REQUIREMENTS.md section 6). */
 export const FIRST_SYNC_DAYS = 365;
 /** A later sync starts this many days before the last one, so a late-posting transaction is not missed. */
