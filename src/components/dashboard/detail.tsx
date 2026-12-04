@@ -1,3 +1,4 @@
+import { uncategorizedTotals } from "@/domain/cashflow";
 import { Amount, FreshnessNote, Section, Stat } from "@/components/bits";
 import { CashflowChart, NetWorthChart } from "@/components/charts";
 import { categoryName } from "@/domain/categories";
@@ -111,14 +112,23 @@ export function AccountsDetail({ d }: { d: DashboardData }) {
 export function CashflowDetail({ d }: { d: DashboardData }) {
   if (!d.cashflow.length) return null;
   const total = d.cashflow.reduce((s, m) => ({ i: s.i + m.incomeCents, s: s.s + m.spendingCents, d: s.d + m.debtPaymentsCents }), { i: 0, s: 0, d: 0 });
+  const unsorted = uncategorizedTotals(d.cashflow);
+  // The figures above the chart are totals over every month shown, not one month's.
+  const span = d.cashflow.length === 1 ? "this month" : `total over ${d.cashflow.length} months`;
   return (
     <Section title="Monthly cashflow" aside={`${formatMonth(d.months[0]!)} to ${formatMonth(d.months.at(-1)!)}`} data-testid="cashflow-detail">
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Income" value={money(total.i, { whole: true })} />
-        <Stat label="Spending" value={money(total.s, { whole: true })} />
+        <Stat label="Income" value={money(total.i, { whole: true })} note={span} />
+        <Stat label="Spending" value={money(total.s, { whole: true })} note={span} />
         <Stat label="Loan payments" value={money(total.d, { whole: true })} />
         <Stat label="Money out" value={money(total.s + total.d, { whole: true })} note="spending plus loan payments" />
       </div>
+      {unsorted.incomeCents !== 0 || unsorted.spendingCents !== 0 ? (
+        <p className="mb-3 max-w-prose text-sm text-status-warning" data-testid="cashflow-uncategorized">
+          {money(unsorted.incomeCents, { whole: true })} of the income and {money(unsorted.spendingCents, { whole: true })} of the spending has no category yet, so these totals are not reliable. An uncategorised transaction counts
+          as income or spending by its direction alone: a move between your own accounts that was not matched as a transfer shows up in both. Give those the Transfer category and they drop out.
+        </p>
+      ) : null}
       <CashflowChart data={d.cashflow.map((m) => ({ label: formatMonth(m.month), income: m.incomeCents / 100, spending: m.spendingCents / 100, loans: m.debtPaymentsCents / 100 }))} className="h-72" />
       <p className="mt-2 max-w-prose text-sm text-muted-foreground">
         Money out is spending plus loan and mortgage payments, stacked in that order. Loan payments are kept apart from spending because part of each one pays down a debt. Transfers between your own accounts, card payments and investment contributions are neither income nor money out. Refunds reduce spending.
