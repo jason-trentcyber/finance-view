@@ -19,6 +19,8 @@ export interface CorrectableTransaction {
   readableName: string | null;
   categoryId: string | null;
   suggestedPattern: string;
+  /** The bank's amount, formatted. Shown, and offered as a limit on a rule; never editable. */
+  amount: string;
 }
 
 /** The other side of a transfer, already formatted for display. */
@@ -42,6 +44,7 @@ export function CorrectDialog({ tx, label = "Edit", transfer }: { tx: Correctabl
   const [makeRule, setMakeRule] = useState(false);
   const [pattern, setPattern] = useState(tx.suggestedPattern);
   const [match, setMatch] = useState<"contains" | "exact">("contains");
+  const [sameAmountOnly, setSameAmountOnly] = useState(false);
   const [pending, start] = useTransition();
   // An unlink or a link has its own pending state, so Save only reads "Saving…" for a save.
   const [changing, startChange] = useTransition();
@@ -70,7 +73,7 @@ export function CorrectDialog({ tx, label = "Edit", transfer }: { tx: Correctabl
         transactionId: tx.id,
         readableName: name,
         categoryId: category as CategoryId,
-        rule: makeRule ? { pattern, match } : null,
+        rule: makeRule ? { pattern, match, sameAmountOnly } : null,
       });
       if (!r.ok) {
         toast.error(r.error);
@@ -102,6 +105,7 @@ export function CorrectDialog({ tx, label = "Edit", transfer }: { tx: Correctabl
           setCategory(tx.categoryId ?? "");
           setMakeRule(false);
           setPattern(tx.suggestedPattern);
+          setSameAmountOnly(false);
         }
       }}
     >
@@ -145,18 +149,26 @@ export function CorrectDialog({ tx, label = "Edit", transfer }: { tx: Correctabl
               </Label>
             </div>
             {makeRule ? (
-              <div className="grid grid-cols-[1fr_auto] gap-2">
-                <Input aria-label="Rule pattern" value={pattern} onChange={(e) => setPattern(e.target.value)} required minLength={3} maxLength={100} className="font-mono text-xs" />
-                <Select value={match} onValueChange={(v) => setMatch(v as "contains" | "exact")}>
-                  <SelectTrigger aria-label="Rule match">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="contains">contains</SelectItem>
-                    <SelectItem value="exact">is exactly</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <>
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <Input aria-label="Rule pattern" value={pattern} onChange={(e) => setPattern(e.target.value)} required minLength={3} maxLength={100} className="font-mono text-xs" />
+                  <Select value={match} onValueChange={(v) => setMatch(v as "contains" | "exact")}>
+                    <SelectTrigger aria-label="Rule match">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="contains">contains</SelectItem>
+                      <SelectItem value="exact">is exactly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox id="same-amount" checked={sameAmountOnly} onCheckedChange={(v) => setSameAmountOnly(v === true)} data-testid="rule-same-amount" />
+                  <Label htmlFor="same-amount" className="font-normal">
+                    Only when the amount is exactly <span className="tabular-nums">{tx.amount}</span>
+                  </Label>
+                </div>
+              </>
             ) : null}
           </div>
           {transfer && "linked" in transfer ? (

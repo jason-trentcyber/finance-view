@@ -117,11 +117,11 @@ export async function linkTransfers(db: Db): Promise<number> {
 export async function nameTransactions(db: Db, transactionIds: readonly number[], provider: NamingProvider) {
   if (transactionIds.length === 0) return { named: 0, needsReview: 0 };
   const ruleRows = await db.select().from(rules);
-  const pending: { id: number; description: string }[] = [];
+  const pending: { id: number; description: string; amountCents: number }[] = [];
   for (let i = 0; i < transactionIds.length; i += CHUNK) {
     const ids = transactionIds.slice(i, i + CHUNK);
     const rows = await db
-      .select({ id: bankTransactions.id, description: bankTransactions.originalDescription })
+      .select({ id: bankTransactions.id, description: bankTransactions.originalDescription, amountCents: bankTransactions.amountCents })
       .from(bankTransactions)
       .leftJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
       .where(and(inArray(bankTransactions.id, ids), isNull(annotations.transactionId)));
@@ -131,7 +131,7 @@ export async function nameTransactions(db: Db, transactionIds: readonly number[]
   const out: (typeof annotations.$inferInsert)[] = [];
   const unmatched: typeof pending = [];
   for (const t of pending) {
-    const rule = findRule(ruleRows, t.description);
+    const rule = findRule(ruleRows, t.description, t.amountCents);
     if (rule) out.push({ transactionId: t.id, readableName: rule.readableName, categoryId: rule.categoryId, status: "rule", ruleId: rule.id });
     else unmatched.push(t);
   }

@@ -212,6 +212,30 @@ describe("a visitor's view follows the database version exactly", () => {
     expect(view(visitorLedger(base, visitor).transactions)).toEqual(view((await loadLedger(h.db)).transactions));
   });
 
+  it("a rule limited to one amount names the same transactions for a visitor as in the database, and undoes the same", async () => {
+    const visitor = newVisitorState("amount", 0);
+    const provider = new FakeNamingProvider();
+    const input = { transactionId: idOf("CORNER BEAN CAFE", 0), readableName: "Rent", categoryId: "home", rule: { pattern: "CORNER BEAN", match: "contains", sameAmountOnly: true } } as const;
+    const fromDb = await correctTransaction(h.db, input);
+    const fromVisitor = correctForVisitor(base, visitor, input);
+    expect(fromVisitor.affected).toBe(fromDb.affected);
+
+    const seen = visitorLedger(base, visitor).transactions;
+    expect(view(seen)).toEqual(view((await loadLedger(h.db)).transactions));
+    const cafes = seen.filter((t) => t.originalDescription === "CORNER BEAN CAFE");
+    const amount = base.byId.get(input.transactionId)!.amountCents;
+    for (const t of cafes) expect(t.readableName, `${t.amountCents}`).toBe(t.amountCents === amount ? "Rent" : "Corner Bean Cafe");
+    expect(cafes.some((t) => t.amountCents !== amount)).toBe(true);
+    const summary = visitorCorrections(visitor, 1)[0]!.summary;
+    expect(summary).toBe((await listCorrections(h.db, 1))[0]!.summary);
+    expect(summary).toContain(`, amount ${(amount / 100).toFixed(2)})`);
+
+    await undoCorrection(h.db, fromDb.correctionId, provider);
+    await undoForVisitor(base, visitor, fromVisitor.correctionId, provider);
+    expect(view(visitorLedger(base, visitor).transactions)).toEqual(view((await loadLedger(h.db)).transactions));
+    expect(visitor.rules).toEqual([]);
+  });
+
   it("after 'not a transfer' a visitor is not offered the rejected partner, and is offered a freed side's other candidates", () => {
     const visitor = newVisitorState("freed", 0);
     const types = new Map(base.ledger.accounts.map((a) => [a.id, a.type]));

@@ -54,6 +54,31 @@ async function slowWrites(page: Page) {
 }
 
 // Issue #5: a wrong transfer pairing can be corrected. Issue #29: the pair just rejected is not offered back.
+test("a rule can be limited to the transaction's own amount; undo removes it", async ({ page }) => {
+  await page.goto("/review");
+  const stall = page.getByTestId("transaction").filter({ hasText: "SQ *MRKT STALL 7" });
+  await stall.getByTestId("correct").click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Market stall");
+  await dialog.getByRole("combobox", { name: "Category" }).click();
+  await page.getByRole("option", { name: "Groceries" }).click();
+  await expect(dialog.getByTestId("rule-same-amount")).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: /Make a rule/ }).click();
+  // The amount offered is the bank's, shown and not typed.
+  await expect(dialog.getByText("Only when the amount is exactly")).toContainText("18.00");
+  await dialog.getByTestId("rule-same-amount").click();
+  await dialog.getByTestId("save-correction").click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto("/transactions?q=stall");
+  const recent = page.getByTestId("recent-corrections");
+  await expect(recent).toContainText('SQ *MRKT STALL 7 → Market stall (rule: contains "SQ MRKT STALL", amount -18.00)');
+  await recent.getByRole("button", { name: "Undo" }).first().click();
+  await page.goto("/review");
+  await expect(page.getByTestId("transaction").filter({ hasText: "SQ *MRKT STALL 7" })).toHaveCount(1);
+});
+
 test("a card payment can be marked as not a transfer; the rejected partner is not offered again; undo puts the pair back", async ({ page }) => {
   await page.goto("/transactions?q=SUMMIT+CARD+SVCS+ONLINE+PMT");
   // The newest payment has not reached the card yet, so it has no pair; the one before it does.
