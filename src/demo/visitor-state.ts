@@ -7,7 +7,7 @@ import type { LedgerTransaction } from "@/domain/ledger";
 import { accountKind, namedOutOfTransfers, pairByHand } from "@/ingest/transfers";
 import type { NamingProvider } from "@/naming/provider";
 import { findRule, ruleMatches, type RuleLike } from "@/naming/rules";
-import { correctionInput, CorrectionError, type CorrectionInput } from "@/server/corrections";
+import { correctionInput, CorrectionError, ruleSummary, type CorrectionInput } from "@/server/corrections";
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
 import { getDashboardConfig } from "@/server/settings";
@@ -275,18 +275,20 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
   let rule: RuleRow | null = null;
   let affected: number[] = [target.id];
   if (input.rule) {
-    if (!ruleMatches(input.rule, target.originalDescription)) throw new CorrectionError("the rule does not match this transaction");
+    const amountCents = input.rule.sameAmountOnly ? target.amountCents : null;
+    if (!ruleMatches({ ...input.rule, amountCents }, target.originalDescription, target.amountCents)) throw new CorrectionError("the rule does not match this transaction");
     rule = Object.freeze({
       id: state.nextRuleId,
       pattern: input.rule.pattern,
       match: input.rule.match,
+      amountCents,
       readableName: input.readableName,
       categoryId: input.categoryId,
       origin: "user" as const,
       createdAt: now,
     });
     affected = base.ledger.transactions
-      .filter((t) => t.id === target.id || (effective(base, state, t.id)?.status !== "manual" && ruleMatches(rule!, t.originalDescription)))
+      .filter((t) => t.id === target.id || (effective(base, state, t.id)?.status !== "manual" && ruleMatches(rule!, t.originalDescription, t.amountCents)))
       .map((t) => t.id);
   }
   if (state.weight + 2 * affected.length + 2 > VISITOR_LIMITS.weight) {
@@ -300,7 +302,7 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
   const correction: VisitorCorrection = {
     id: state.nextCorrectionId++,
     createdAt: now,
-    summary: `${target.originalDescription} → ${input.readableName}${rule ? ` (rule: ${rule.match} "${rule.pattern}")` : ""}`,
+    summary: `${target.originalDescription} → ${input.readableName}${rule ? ` ${ruleSummary(rule)}` : ""}`,
     ruleId: rule?.id ?? null,
     ruleSnapshot: rule,
     undoneAt: null,
@@ -424,7 +426,7 @@ async function nameForVisitor(base: BaseSnapshot, state: VisitorState, transacti
   for (const id of transactionIds) {
     if (effective(base, state, id) !== null) continue;
     const t = base.byId.get(id)!;
-    const rule = findRule(allRules, t.originalDescription);
+    const rule = findRule(allRules, t.originalDescription, t.amountCents);
     if (rule) setAnnotation(base, state, id, Object.freeze({ readableName: rule.readableName, categoryId: rule.categoryId, status: "rule", ruleId: rule.id }));
     else unmatched.push(t);
   }

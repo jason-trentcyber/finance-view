@@ -114,3 +114,51 @@ describe("check 7 through the application path", () => {
     expect(await snapshot()).toEqual(before);
   });
 });
+
+describe("a rule limited to one amount", () => {
+  let d: DbHandle;
+  beforeAll(async () => {
+    d = await openTestDb();
+    await seedSynthetic(d.db);
+  });
+  afterAll(async () => d.close());
+  const cafes = () =>
+    d.db
+      .select({ id: bankTransactions.id, externalId: bankTransactions.externalId, amountCents: bankTransactions.amountCents, name: annotations.readableName, status: annotations.status })
+      .from(bankTransactions)
+      .innerJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+      .where(eq(bankTransactions.originalDescription, "CORNER BEAN CAFE"))
+      .orderBy(asc(bankTransactions.id));
+
+  it("names that amount only, among transactions here and ones that arrive later, and undo removes it", async () => {
+    const before = await cafes();
+    const target = before[0]!;
+    const sameAmount = before.filter((c) => c.amountCents === target.amountCents).length;
+    // The seed has the same description at other amounts, or this would prove nothing.
+    expect(before.length).toBeGreaterThan(sameAmount);
+
+    const { correctionId, ruleId, affected } = await correctTransaction(d.db, { transactionId: target.id, readableName: "Rent", categoryId: "home", rule: { pattern: "CORNER BEAN", match: "contains", sameAmountOnly: true } });
+    expect(affected).toBe(sameAmount);
+    for (const c of await cafes()) expect(c.name, `${c.amountCents}`).toBe(c.amountCents === target.amountCents ? "Rent" : "Corner Bean Cafe");
+    // The amount on the rule is the bank's, read here.
+    expect((await d.db.select().from(rules).where(eq(rules.id, ruleId!)))[0]).toMatchObject({ amountCents: target.amountCents, origin: "user" });
+
+    const later = (externalId: string, amountCents: number) => ({ accountId: "card-everyday", externalId, postedOn: "2026-11-29", amountCents, description: "CORNER BEAN CAFE", balanceCents: null });
+    await ingest(d.db, { transactions: [later("later-same", target.amountCents), later("later-other", target.amountCents - 1), later("later-refund", -target.amountCents)] }, new FakeNamingProvider());
+    const arrived = new Map((await cafes()).map((c) => [c.externalId, c]));
+    expect(arrived.get("later-same")).toMatchObject({ name: "Rent", status: "rule" });
+    expect(arrived.get("later-other")).toMatchObject({ name: "Corner Bean Cafe", status: "rule" });
+    expect(arrived.get("later-refund")).toMatchObject({ name: "Corner Bean Cafe", status: "rule" });
+
+    await undoCorrection(d.db, correctionId);
+    for (const c of await cafes()) expect(c.name, `${c.externalId}`).toBe("Corner Bean Cafe");
+    expect(await d.db.select().from(rules).where(eq(rules.origin, "user"))).toEqual([]);
+  });
+
+  it("refuses a request that supplies the amount itself", async () => {
+    const [target] = await cafes();
+    const rule = { pattern: "CORNER BEAN", match: "contains", amountCents: -1 };
+    await expect(correctTransaction(d.db, { transactionId: target!.id, readableName: "Rent", categoryId: "home", rule } as never)).rejects.toThrow();
+    expect(await d.db.select().from(rules).where(eq(rules.origin, "user"))).toEqual([]);
+  });
+});

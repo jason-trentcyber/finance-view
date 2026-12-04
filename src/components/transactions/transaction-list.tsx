@@ -72,7 +72,14 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
             <div className="flex flex-col items-end gap-1">
               <span className={cn("tabular-nums", t.amountCents > 0 && "text-status-good")}>{money(t.amountCents, { signed: true })}</span>
               <CorrectDialog
-                tx={{ id: t.id, originalDescription: t.originalDescription, readableName: t.readableName, categoryId: getCategory(t.categoryId)?.id ?? null, suggestedPattern: suggestPattern(t.originalDescription) }}
+                tx={{
+                  id: t.id,
+                  originalDescription: t.originalDescription,
+                  readableName: t.readableName,
+                  categoryId: getCategory(t.categoryId)?.id ?? null,
+                  suggestedPattern: suggestPattern(t.originalDescription),
+                  amount: money(t.amountCents, { signed: true }),
+                }}
                 label={t.readableName ? "Correct" : "Name it"}
                 transfer={transfer}
               />

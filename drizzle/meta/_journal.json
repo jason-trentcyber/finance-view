@@ -22,6 +22,13 @@
       "when": 1796240369426,
       "tag": "0002_transfer_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796408482749,
+      "tag": "0003_rule_amount",
+      "breakpoints": true
     }
   ]
 }

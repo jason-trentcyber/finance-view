@@ -115,6 +115,8 @@ export const rules = pgTable("rules", {
   readableName: text("readable_name").notNull(),
   categoryId: text("category_id").notNull(),
   origin: text("origin", { enum: ["seed", "user"] }).notNull(),
+  /** When set, the rule names only a transaction of exactly this signed amount. */
+  amountCents: integer("amount_cents"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

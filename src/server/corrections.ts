@@ -18,7 +18,9 @@ const categoryIds = CATEGORIES.map((c) => c.id) as [CategoryId, ...CategoryId[]]
 /**
  * What a person can change: the readable name and the category, and whether
  * to make a rule. The schema is strict, so a request that also carries an
- * amount, date, balance or description is refused as a whole.
+ * amount, date, balance or description is refused as a whole. A rule can be
+ * limited to the transaction's own amount, which is read from the bank's
+ * record here and never taken from the request.
  */
 export const correctionInput = z
   .object({
@@ -29,6 +31,7 @@ export const correctionInput = z
       .object({
         pattern: z.string().trim().min(3).max(100),
         match: z.enum(["contains", "exact"]),
+        sameAmountOnly: z.boolean().default(false),
       })
       .strict()
       .nullable()
@@ -46,6 +49,12 @@ export function suggestPattern(description: string): string {
     .join(" ");
 }
 
+/** How a rule reads in the list of changes. */
+export function ruleSummary(rule: { match: string; pattern: string; amountCents?: number | null }): string {
+  const amount = rule.amountCents != null ? `, amount ${(rule.amountCents / 100).toFixed(2)}` : "";
+  return `(rule: ${rule.match} "${rule.pattern}"${amount})`;
+}
+
 /**
  * Corrects a transaction's readable name and category. With a rule, the rule
  * is saved and applied to every existing transaction it matches that a person
@@ -61,17 +70,18 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
     let rule: typeof rules.$inferSelect | null = null;
     let affected: { id: number; description: string }[] = [{ id: target.id, description: target.originalDescription }];
     if (input.rule) {
-      if (!ruleMatches(input.rule, target.originalDescription)) throw new CorrectionError("the rule does not match this transaction");
+      const wanted = { pattern: input.rule.pattern, match: input.rule.match, amountCents: input.rule.sameAmountOnly ? target.amountCents : null };
+      if (!ruleMatches(wanted, target.originalDescription, target.amountCents)) throw new CorrectionError("the rule does not match this transaction");
       const [inserted] = await tx
         .insert(rules)
-        .values({ pattern: input.rule.pattern, match: input.rule.match, readableName: input.readableName, categoryId: input.categoryId, origin: "user" })
+        .values({ ...wanted, readableName: input.readableName, categoryId: input.categoryId, origin: "user" })
         .returning();
       rule = inserted!;
       const all = await tx
-        .select({ id: bankTransactions.id, description: bankTransactions.originalDescription, status: annotations.status })
+        .select({ id: bankTransactions.id, description: bankTransactions.originalDescription, amountCents: bankTransactions.amountCents, status: annotations.status })
         .from(bankTransactions)
         .leftJoin(annotations, eq(annotations.transactionId, bankTransactions.id));
-      affected = all.filter((t) => t.id === target.id || (t.status !== "manual" && ruleMatches(input.rule!, t.description)));
+      affected = all.filter((t) => t.id === target.id || (t.status !== "manual" && ruleMatches(wanted, t.description, t.amountCents)));
     }
 
     const ids = affected.map((a) => a.id);
@@ -83,7 +93,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
     const [correction] = await tx
       .insert(corrections)
       .values({
-        summary: `${target.originalDescription} → ${input.readableName}${rule ? ` (rule: ${rule.match} "${rule.pattern}")` : ""}`,
+        summary: `${target.originalDescription} → ${input.readableName}${rule ? ` ${ruleSummary(rule)}` : ""}`,
         ruleId: rule?.id ?? null,
         ruleSnapshot: rule,
       })
