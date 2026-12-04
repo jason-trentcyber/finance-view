@@ -1,3 +1,4 @@
+import path from "node:path";
 import { addDays, type IsoDate } from "@/domain/dates";
 
 /**
@@ -20,6 +21,16 @@ export const ACCOUNT_TYPES = ["checking", "savings", "credit_card", "brokerage",
 export type SimplefinAccountType = (typeof ACCOUNT_TYPES)[number];
 
 export class SimplefinError extends Error {}
+
+/** A path named by an environment variable. It must be set, and must not point into the repository: real data and credentials are kept outside it. */
+export function outsideRepository(name: string, env: Readonly<Record<string, string | undefined>>, root: string): string {
+  const value = env[name];
+  if (!value) throw new SimplefinError(`${name} is not set.`);
+  const resolved = path.resolve(value);
+  const relative = path.relative(path.resolve(root), resolved);
+  if (!relative.startsWith("..") && !path.isAbsolute(relative)) throw new SimplefinError(`${name} points inside the repository. Real data and credentials are kept outside it.`);
+  return resolved;
+}
 
 export interface SimplefinAccess {
   /** The address without the credential, safe to show. */

@@ -20,7 +20,7 @@ echo "configured user: $user"
 # shellcheck disable=SC2016
 found="$(docker run --rm --entrypoint sh "$image" -c '
   ls /app/node_modules /app/node_modules/@* 2>/dev/null | grep -Eix "openai|@anthropic-ai|anthropic|ollama|@google|generative-ai|@huggingface|langchain|@langchain|plaid|teller|mx-platform-node|multer|formidable|busboy|@aws-sdk" || true
-  grep -rlE "api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|localhost:11434|plaid\.com|api\.teller\.io" /app/.next/server 2>/dev/null || true
+  grep -rlE "api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|localhost:11434|plaid\.com|api\.teller\.io|simplefin" /app/.next/server 2>/dev/null || true
   command -v npm npx corepack 2>/dev/null || true
 ')"
 [ -z "$found" ] || fail "the image contains: $found"
