@@ -109,7 +109,7 @@ async function meta(db: Db, key: string): Promise<string | null> {
  */
 export async function syncSimplefin(
   db: Db,
-  options: { access: SimplefinAccess; choices: AccountChoices; fetch: Fetch; provider: NamingProvider; today: IsoDate },
+  options: { access: SimplefinAccess; choices: AccountChoices; fetch: Fetch; provider: NamingProvider; today: IsoDate; wholeYear?: boolean },
 ): Promise<SyncResult> {
   if (await isMarkedSynthetic(db)) throw new SimplefinError("This database holds the synthetic household. Real accounts are not synced into it.");
 
@@ -118,10 +118,16 @@ export async function syncSimplefin(
   const known = chosenIds.length ? await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.id, chosenIds)) : [];
   // A year is asked for whenever an account is new here: the very first sync, and the first after an account is
   // added. It stays owed until a sync comes back with no problem reported, since a problem may have cut it short.
-  const firstSync = known.length < chosenIds.length || chosenIds.length === 0 || (await meta(db, YEAR_OWED)) !== null;
+  // A person can also ask for the whole year again, to fill a gap an earlier sync left. What is already here is skipped.
+  const firstSync = options.wholeYear === true || known.length < chosenIds.length || chosenIds.length === 0 || (await meta(db, YEAR_OWED)) !== null;
   const range = syncRange(options.today, await meta(db, SYNCED_THROUGH), firstSync);
 
   const data = await fetchAll(options.access, range, options.fetch);
+  // The Bridge lists every account in every answer. None at all, when accounts are already here, is not a quiet
+  // week: nothing is written and the marker stays, so the next sync asks for these days again.
+  if (data.accounts.length === 0 && known.length > 0) {
+    throw new SimplefinError("SimpleFIN returned no accounts at all, though accounts have been synced before. Nothing was changed. Try again later, and check the connections at the Bridge.");
+  }
   const missing = missingChoices(data.accounts, options.choices);
   if (Object.keys(missing).length) return { status: "needs-account-types", missing, requests: data.requests };
 

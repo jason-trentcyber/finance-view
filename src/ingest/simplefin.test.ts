@@ -327,4 +327,32 @@ describe("a sync into the database", () => {
     const third = fakeBridge([CHECKING, CARD]);
     expect(await run(third, CHOICES, addDays(TODAY, 3))).toMatchObject({ requests: 1, inserted: 0 });
   });
+  it("asks for the whole year again when a person says so, and only adds what is missing", async () => {
+    // The first sync missed one of the checking account's transactions.
+    await run(fakeBridge([{ ...CHECKING, txs: CHECKING.txs.slice(1) }, CARD]));
+    const before = await rows();
+    const usual = fakeBridge([CHECKING, CARD]);
+    expect(await run(usual, CHOICES, addDays(TODAY, 1))).toMatchObject({ requests: 1 });
+
+    const bridge = fakeBridge([CHECKING, CARD]);
+    const again = await syncSimplefin(h.db, { access: ACCESS, choices: CHOICES, fetch: bridge.fetch, provider, today: addDays(TODAY, 1), wholeYear: true });
+    expect(again).toMatchObject({ status: "synced", requests: 9, errors: [], inserted: 1 });
+    expect(bridge.calls[0]!.from).toBe(addDays(TODAY, 1 - 365));
+    const after = await rows();
+    expect(after.length).toBe(before.length + 1);
+    expect(after.filter((r) => before.some((b) => b.id === r.id))).toEqual(before);
+    // The year was a one-off: the next sync asks for the recent days.
+    expect(await run(fakeBridge([CHECKING, CARD]), CHOICES, addDays(TODAY, 2))).toMatchObject({ requests: 1, inserted: 0 });
+  });
+
+  it("refuses an answer with no accounts once accounts are here, and asks for the same days next time", async () => {
+    await run(fakeBridge([CHECKING, CARD]));
+    const before = await rows();
+    await expect(run(fakeBridge([]), CHOICES, addDays(TODAY, 3))).rejects.toThrow("SimpleFIN returned no accounts at all");
+    expect(await rows()).toEqual(before);
+    // The marker did not move: the next sync starts a week before the first one, not a week before the empty one.
+    const next = fakeBridge([CHECKING, CARD]);
+    await run(next, CHOICES, addDays(TODAY, 4));
+    expect(next.calls[0]!.from).toBe(addDays(TODAY, -7));
+  });
 });
