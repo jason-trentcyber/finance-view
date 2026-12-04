@@ -1,3 +1,4 @@
+import { ruleMatches } from "@/naming/rules";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import { openTestDb, type DbHandle } from "@/db/client";
@@ -5,7 +6,7 @@ import { annotations, bankTransactions, rules } from "@/db/schema";
 import { ingest } from "@/ingest/ingest";
 import { FakeNamingProvider } from "@/naming/provider";
 import { seedSynthetic } from "@/synthetic/seed";
-import { correctTransaction, CorrectionError, suggestPattern, undoCorrection } from "./corrections";
+import { correctTransaction, CorrectionError, listCorrections, suggestPattern, undoCorrection } from "./corrections";
 
 let h: DbHandle;
 beforeAll(async () => {
@@ -112,6 +113,60 @@ describe("check 7 through the application path", () => {
       await expect(correctTransaction(h.db, { transactionId: t!.id, readableName: "Klmno", categoryId: "shopping", ...extra } as never)).rejects.toThrow();
     }
     expect(await snapshot()).toEqual(before);
+  });
+});
+
+describe("the suggested rule pattern", () => {
+  it("always matches the description it was suggested for", () => {
+    const cases: [string, string][] = [
+      ["SQ *MRKT STALL 7", "SQ MRKT STALL"],
+      ["ACH INVENTED EMPLOYER 4471 PAYROLL", "ACH INVENTED EMPLOYER"],
+      ["0091 PAYROLL INVENTED EMPLOYER", "PAYROLL INVENTED EMPLOYER"],
+      ["ACH 12 INVENTED EMPLOYER PAYROLL 99 X", "INVENTED EMPLOYER PAYROLL"],
+      ["CORNER BEAN CAFE", "CORNER BEAN CAFE"],
+      ["A1 B2 C3", "A1 B2 C3"],
+      ["TO 4471 AB", "TO 4471 AB"],
+    ];
+    for (const [description, expected] of cases) {
+      const pattern = suggestPattern(description);
+      expect(pattern, description).toBe(expected);
+      expect(ruleMatches({ pattern, match: "contains" }, description, -100), description).toBe(true);
+    }
+  });
+});
+
+describe("a category without a name", () => {
+  let d: DbHandle;
+  beforeAll(async () => {
+    d = await openTestDb();
+    await seedSynthetic(d.db);
+  });
+  afterAll(async () => d.close());
+  const stall = async () =>
+    (
+      await d.db
+        .select({ id: bankTransactions.id, name: annotations.readableName, categoryId: annotations.categoryId, status: annotations.status })
+        .from(bankTransactions)
+        .innerJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+        .where(eq(bankTransactions.originalDescription, "SQ *MRKT STALL 7"))
+    )[0]!;
+
+  it("gives the transaction its category, leaves it unnamed and out of the review queue, and undo puts it back", async () => {
+    const before = await stall();
+    expect(before).toMatchObject({ name: null, categoryId: null, status: "needs_review" });
+    const { correctionId, affected } = await correctTransaction(d.db, { transactionId: before.id, readableName: "   ", categoryId: "groceries", rule: null });
+    expect(affected).toBe(1);
+    expect(await stall()).toMatchObject({ name: null, categoryId: "groceries", status: "manual" });
+    expect((await listCorrections(d.db, 1))[0]!.summary).toBe("SQ *MRKT STALL 7 → Groceries");
+    await undoCorrection(d.db, correctionId);
+    expect(await stall()).toEqual(before);
+  });
+
+  it("refuses a rule without a name, and saves nothing", async () => {
+    const before = await stall();
+    await expect(correctTransaction(d.db, { transactionId: before.id, readableName: "", categoryId: "groceries", rule: { pattern: "MRKT STALL", match: "contains" } })).rejects.toThrow("a rule needs a name");
+    expect(await stall()).toEqual(before);
+    expect(await d.db.select().from(rules).where(eq(rules.origin, "user"))).toEqual([]);
   });
 });
 

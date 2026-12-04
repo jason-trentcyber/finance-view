@@ -46,7 +46,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 {t.readableName ? (
                   <span className="truncate font-medium">{t.readableName}</span>
-                ) : (
+                ) : t.categoryId ? null : (
                   <Badge variant="outline" className="border-status-warning/40 bg-status-warning-bg text-status-warning">
                     Unnamed
                   </Badge>
@@ -80,7 +80,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
                   suggestedPattern: suggestPattern(t.originalDescription),
                   amount: money(t.amountCents, { signed: true }),
                 }}
-                label={t.readableName ? "Correct" : "Name it"}
+                label="Edit"
                 transfer={transfer}
               />
             </div>

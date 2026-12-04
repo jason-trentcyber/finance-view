@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { annotations, bankTransactions, correctionChanges, corrections, rules } from "@/db/schema";
-import { CATEGORIES, type CategoryId } from "@/domain/categories";
+import { CATEGORIES, getCategory, type CategoryId } from "@/domain/categories";
 import { nameTransactions } from "@/ingest/ingest";
 import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
 import { normalizeDescription, ruleMatches } from "@/naming/rules";
@@ -25,7 +25,12 @@ const categoryIds = CATEGORIES.map((c) => c.id) as [CategoryId, ...CategoryId[]]
 export const correctionInput = z
   .object({
     transactionId: rowId,
-    readableName: z.string().trim().min(1).max(80),
+    /** Blank means no name: the transaction keeps reading as the bank wrote it and only gets its category. */
+    readableName: z
+      .string()
+      .trim()
+      .max(80)
+      .transform((s) => (s === "" ? null : s)),
     categoryId: z.enum(categoryIds),
     rule: z
       .object({
@@ -41,12 +46,34 @@ export const correctionInput = z
 
 export type CorrectionInput = z.input<typeof correctionInput>;
 
-/** A suggested rule pattern: the description without reference numbers. */
+/**
+ * A suggested rule pattern: the longest run of neighbouring words without
+ * numbers, so reference numbers are left out and a "contains" rule made from
+ * it matches the description it came from. Words on either side of a number
+ * are never joined, because that text is not in the description. When no run
+ * is long enough to be a pattern, the whole description is suggested.
+ */
 export function suggestPattern(description: string): string {
-  return normalizeDescription(description)
-    .split(" ")
-    .filter((w) => w && !/\d/.test(w))
-    .join(" ");
+  const normalized = normalizeDescription(description);
+  let best = "";
+  let run: string[] = [];
+  for (const word of [...normalized.split(" "), "0"]) {
+    if (word && !/\d/.test(word)) {
+      run.push(word);
+      continue;
+    }
+    const candidate = run.join(" ");
+    if (candidate.length > best.length) best = candidate;
+    run = [];
+  }
+  return best.length >= 3 ? best : normalized;
+}
+
+export const RULE_NEEDS_NAME = "a rule needs a name";
+
+/** What the list of changes says a transaction was changed to: its name, or its category when it was given no name. */
+export function correctedTo(input: { readableName: string | null; categoryId: string }): string {
+  return input.readableName ?? getCategory(input.categoryId)?.name ?? input.categoryId;
 }
 
 /** How a rule reads in the list of changes. */
@@ -66,6 +93,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(bankTransactions).where(eq(bankTransactions.id, input.transactionId));
     if (!target) throw new CorrectionError("transaction not found");
+    if (input.rule && input.readableName === null) throw new CorrectionError(RULE_NEEDS_NAME);
 
     let rule: typeof rules.$inferSelect | null = null;
     let affected: { id: number; description: string }[] = [{ id: target.id, description: target.originalDescription }];
@@ -74,7 +102,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
       if (!ruleMatches(wanted, target.originalDescription, target.amountCents)) throw new CorrectionError("the rule does not match this transaction");
       const [inserted] = await tx
         .insert(rules)
-        .values({ ...wanted, readableName: input.readableName, categoryId: input.categoryId, origin: "user" })
+        .values({ ...wanted, readableName: input.readableName!, categoryId: input.categoryId, origin: "user" })
         .returning();
       rule = inserted!;
       const all = await tx
@@ -93,7 +121,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
     const [correction] = await tx
       .insert(corrections)
       .values({
-        summary: `${target.originalDescription} → ${input.readableName}${rule ? ` ${ruleSummary(rule)}` : ""}`,
+        summary: `${target.originalDescription} → ${correctedTo(input)}${rule ? ` ${ruleSummary(rule)}` : ""}`,
         ruleId: rule?.id ?? null,
         ruleSnapshot: rule,
       })

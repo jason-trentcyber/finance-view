@@ -36,7 +36,7 @@ export interface TransferSide {
 export type TransferInfo = { linked: { label: string; with: TransferSide } } | { candidates: TransferSide[]; freed?: boolean };
 
 /** Corrects how a transaction reads. The bank's description, amount and date are shown, never editable. */
-export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: CorrectableTransaction; label?: string; transfer?: TransferInfo }) {
+export function CorrectDialog({ tx, label = "Edit", transfer }: { tx: CorrectableTransaction; label?: string; transfer?: TransferInfo }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(tx.readableName ?? "");
@@ -80,7 +80,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
         return;
       }
       const { correctionId, affected } = r.value;
-      saved(affected > 1 ? `Renamed ${affected} transactions and saved the rule` : "Saved", correctionId);
+      saved(affected > 1 ? `Changed ${affected} transactions and saved the rule` : "Saved", correctionId);
     });
   };
 
@@ -123,8 +123,8 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-1.5">
-            <Label htmlFor="name">Name</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+            <Label htmlFor="name">Name{makeRule ? "" : " (optional)"}</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} required={makeRule} maxLength={80} placeholder="Leave blank to keep the bank's description" />
           </div>
           <div className="grid gap-1.5">
             <Label>Category</Label>
@@ -217,7 +217,7 @@ export function CorrectDialog({ tx, label = "Correct", transfer }: { tx: Correct
             </div>
           ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={busy || !name.trim() || !category} data-testid="save-correction">
+            <Button type="submit" disabled={busy || !category || (makeRule && !name.trim())} data-testid="save-correction">
               {pending ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>

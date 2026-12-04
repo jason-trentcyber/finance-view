@@ -7,7 +7,7 @@ import type { LedgerTransaction } from "@/domain/ledger";
 import { accountKind, namedOutOfTransfers, pairByHand } from "@/ingest/transfers";
 import type { NamingProvider } from "@/naming/provider";
 import { findRule, ruleMatches, type RuleLike } from "@/naming/rules";
-import { correctionInput, CorrectionError, ruleSummary, type CorrectionInput } from "@/server/corrections";
+import { correctedTo, correctionInput, CorrectionError, RULE_NEEDS_NAME, ruleSummary, type CorrectionInput } from "@/server/corrections";
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
 import { getDashboardConfig } from "@/server/settings";
@@ -272,6 +272,7 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
     throw new CorrectionError(`This demo keeps up to ${VISITOR_LIMITS.corrections} corrections per visitor. Use Start over to begin again.`);
   }
 
+  if (input.rule && input.readableName === null) throw new CorrectionError(RULE_NEEDS_NAME);
   let rule: RuleRow | null = null;
   let affected: number[] = [target.id];
   if (input.rule) {
@@ -282,7 +283,7 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
       pattern: input.rule.pattern,
       match: input.rule.match,
       amountCents,
-      readableName: input.readableName,
+      readableName: input.readableName!,
       categoryId: input.categoryId,
       origin: "user" as const,
       createdAt: now,
@@ -302,7 +303,7 @@ export function correctForVisitor(base: BaseSnapshot, state: VisitorState, raw: 
   const correction: VisitorCorrection = {
     id: state.nextCorrectionId++,
     createdAt: now,
-    summary: `${target.originalDescription} → ${input.readableName}${rule ? ` ${ruleSummary(rule)}` : ""}`,
+    summary: `${target.originalDescription} → ${correctedTo(input)}${rule ? ` ${ruleSummary(rule)}` : ""}`,
     ruleId: rule?.id ?? null,
     ruleSnapshot: rule,
     undoneAt: null,
