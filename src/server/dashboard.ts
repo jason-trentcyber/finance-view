@@ -30,7 +30,9 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
   const accounts = ids ? ledger.accounts.filter((a) => ids.includes(a.id)) : ledger.accounts;
   const accountIds = new Set(accounts.map((a) => a.id));
 
-  const netWorth = computeNetWorth(accounts, ledger.balances, months, ledger.today);
+  // Left out of net worth only: the account keeps its row, its transactions and its place in cashflow.
+  const notInNetWorth = new Set(config.filter.notInNetWorth.filter((id) => accountIds.has(id)));
+  const netWorth = computeNetWorth(accounts.filter((a) => !notInNetWorth.has(a.id)), ledger.balances, months, ledger.today);
   const cashflow = computeCashflow(ledger.transactions, ledger.accounts, months, ids);
   const categories = spendingByCategory(cashflow);
 
@@ -42,7 +44,7 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
     return { account: a, latest, summary: summarize(periods) };
   });
 
-  const accountRows = accounts.map((a) => ({ account: a, latest: balanceAt(ledger.balances, a.id, ledger.today), freshness: freshness(a, ledger.today) }));
+  const accountRows = accounts.map((a) => ({ account: a, latest: balanceAt(ledger.balances, a.id, ledger.today), freshness: freshness(a, ledger.today), inNetWorth: !notInNetWorth.has(a.id) }));
 
   const active = recurring.filter((r) => r.status === "active" && r.decision !== "dismissed");
   const upcoming = [...active].filter((r) => r.nextExpected).sort((a, b) => (a.nextExpected! < b.nextExpected! ? -1 : 1));
