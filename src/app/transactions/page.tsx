@@ -4,6 +4,7 @@ import { UndoButton } from "@/components/transactions/correct-dialog";
 import { TransactionList } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { matchesSearch } from "@/domain/search";
 import { getHousehold } from "@/server/household";
 
 const PAGE_SIZE = 50;
@@ -17,10 +18,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
 
   const household = await getHousehold();
   const [ledger, recent] = await Promise.all([household.ledger(), household.corrections(10)]);
-  const needle = q.toLowerCase();
   const matching = ledger.transactions
     .filter((t) => !account || t.accountId === account)
-    .filter((t) => !needle || t.originalDescription.toLowerCase().includes(needle) || (t.readableName ?? "").toLowerCase().includes(needle))
+    .filter((t) => matchesSearch(t, q))
     .reverse();
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
   const shown = matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -30,7 +30,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     <>
       <PageHeader title="Transactions" />
       <form className="mb-4 flex flex-wrap gap-2" action="/transactions">
-        <Input name="q" maxLength={100} defaultValue={q} placeholder="Search names and bank descriptions" className="min-w-0 flex-1 basis-56" aria-label="Search" />
+        <Input name="q" maxLength={100} defaultValue={q} placeholder="Search names, bank descriptions or an amount" className="min-w-0 flex-1 basis-56" aria-label="Search" />
         <select name="account" defaultValue={account} aria-label="Account" className="h-9 min-w-0 rounded-md border border-input bg-transparent px-2 text-sm">
           <option value="">All accounts</option>
           {ledger.accounts
