@@ -140,3 +140,32 @@ test("a freed side is offered another transaction of the same amount, never the 
   await october.getByTestId("correct").click();
   await expect(dialog.getByTestId("transfer-pair")).toContainText("Oct 16, 2026");
 });
+
+test("a transaction can be given a category without a name; undo puts it back in the queue", async ({ page }) => {
+  await page.goto("/review");
+  const stall = () => page.getByTestId("transaction").filter({ hasText: "SQ *MRKT STALL 7" });
+  await expect(stall().getByTestId("correct")).toHaveText("Edit");
+  await stall().getByTestId("correct").click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByTestId("save-correction")).toBeDisabled();
+  await dialog.getByRole("combobox", { name: "Category" }).click();
+  await page.getByRole("option", { name: "Groceries" }).click();
+  // A rule still needs a name.
+  await dialog.getByRole("checkbox", { name: /Make a rule/ }).click();
+  await expect(dialog.getByTestId("save-correction")).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /Make a rule/ }).click();
+  await dialog.getByTestId("save-correction").click();
+  await expect(dialog).toBeHidden();
+  await expect(stall()).toHaveCount(0);
+
+  await page.goto("/transactions?q=stall");
+  await expect(stall()).toContainText("Groceries");
+  await expect(stall()).not.toContainText("Unnamed");
+  const recent = page.getByTestId("recent-corrections");
+  await expect(recent).toContainText("SQ *MRKT STALL 7 → Groceries");
+  await recent.getByRole("button", { name: "Undo" }).first().click();
+  await page.goto("/review");
+  await expect(stall()).toHaveCount(1);
+});
+
