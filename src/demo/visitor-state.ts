@@ -4,14 +4,14 @@ import { DatabaseSafetyError, isMarkedSynthetic } from "@/db/safety";
 import { annotations, recurringDecisions, rules, type TransferChange } from "@/db/schema";
 import { dashboardConfigSchema, normalizeConfig, type DashboardConfig } from "@/config/dashboard";
 import type { LedgerTransaction } from "@/domain/ledger";
-import { accountKind, pairByHand } from "@/ingest/transfers";
+import { accountKind, namedOutOfTransfers, pairByHand } from "@/ingest/transfers";
 import type { NamingProvider } from "@/naming/provider";
 import { findRule, ruleMatches, type RuleLike } from "@/naming/rules";
 import { correctionInput, CorrectionError, type CorrectionInput } from "@/server/corrections";
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { decisionInput, withDecisions, type RecurringWithDecision } from "@/server/recurring";
 import { getDashboardConfig } from "@/server/settings";
-import { linkInput, RELINKED, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
+import { ALREADY_LINKED, linkInput, NAMED_SINCE, RELINKED, transferSummary, unlinkInput, type LinkInput, type UnlinkInput } from "@/server/transfers";
 
 /*
  * A demo visitor's own changes, kept in memory on top of a shared, read-only
@@ -199,13 +199,37 @@ function setPair(base: BaseSnapshot, state: VisitorState, change: TransferChange
 
 // ---- reads ----------------------------------------------------------------
 
+/**
+ * The pairs this visitor has said are not a transfer, by each side: every
+ * "not a transfer" still in place. The database keeps these as rows in
+ * transfer_exclusions; here they are read off the corrections, which comes
+ * to the same pairs because a correction is only undone newest first.
+ */
+function notTransfers(state: VisitorState): Map<number, number[]> {
+  const not = new Map<number, number[]>();
+  for (const c of state.corrections) {
+    if (c.undoneAt || c.transfer?.action !== "unlink") continue;
+    for (const [id, other] of [
+      [c.transfer.outTransactionId, c.transfer.inTransactionId],
+      [c.transfer.inTransactionId, c.transfer.outTransactionId],
+    ] as const) {
+      const list = not.get(id) ?? [];
+      if (!list.includes(other)) not.set(id, [...list, other]);
+    }
+  }
+  return not;
+}
+
 export function visitorLedger(base: BaseSnapshot, state: VisitorState | undefined): Ledger {
-  if (!state || (state.annotations.size === 0 && state.links.size === 0)) return base.ledger;
+  if (!state) return base.ledger;
+  const not = notTransfers(state);
+  if (state.annotations.size === 0 && state.links.size === 0 && not.size === 0) return base.ledger;
   return {
     ...base.ledger,
     transactions: base.ledger.transactions.map((t) => {
-      if (!state.annotations.has(t.id) && !state.links.has(t.id)) return t;
+      if (!state.annotations.has(t.id) && !state.links.has(t.id) && !not.has(t.id)) return t;
       let out = t;
+      if (not.has(t.id)) out = { ...out, notTransferWith: [...new Set([...t.notTransferWith, ...not.get(t.id)!])].sort((a, b) => a - b) };
       if (state.annotations.has(t.id)) {
         const a = state.annotations.get(t.id)!;
         out = { ...out, readableName: a?.readableName ?? null, categoryId: a?.categoryId ?? null, status: a?.status ?? null };
@@ -318,7 +342,8 @@ function recordTransferChange(base: BaseSnapshot, state: VisitorState, change: T
 /**
  * As unlinkTransfer in src/server/transfers.ts, against this visitor's view.
  * The demo imports nothing after its snapshot, so there is no later matching
- * to keep the pair out of, and no exclusion to record.
+ * to keep the pair out of and no exclusion row; the correction itself is the
+ * record that keeps each side from being offered the other (notTransfers).
  */
 export function unlinkForVisitor(base: BaseSnapshot, state: VisitorState, raw: UnlinkInput, now = new Date()) {
   const { transactionId, withTransactionId } = unlinkInput.parse(raw);
@@ -328,7 +353,8 @@ export function unlinkForVisitor(base: BaseSnapshot, state: VisitorState, raw: U
   if (link.transferWith !== withTransactionId) throw new CorrectionError("this pair has changed; reload the page");
   refuseAtLimit(state);
   const [outTransactionId, inTransactionId] = target.amountCents < 0 ? [transactionId, link.transferWith] : [link.transferWith, transactionId];
-  const change: TransferChange = { action: "unlink", outTransactionId, inTransactionId, kind: link.transferKind };
+  const namedBefore = [outTransactionId, inTransactionId].filter((id) => namedOutOfTransfers(effective(base, state, id)?.categoryId)).sort((a, b) => a - b);
+  const change: TransferChange = { action: "unlink", outTransactionId, inTransactionId, kind: link.transferKind, ...(namedBefore.length && { namedBefore }) };
   setPair(base, state, change, false);
   return { correctionId: recordTransferChange(base, state, change, now) };
 }
@@ -339,7 +365,7 @@ export function linkForVisitor(base: BaseSnapshot, state: VisitorState, raw: Lin
   const a = base.byId.get(transactionId);
   const b = base.byId.get(otherTransactionId);
   if (!a || !b) throw new CorrectionError("transaction not found");
-  if (effectiveLink(base, state, a.id) || effectiveLink(base, state, b.id)) throw new CorrectionError("one of these is already part of a transfer");
+  if (effectiveLink(base, state, a.id) || effectiveLink(base, state, b.id)) throw new CorrectionError(ALREADY_LINKED);
   const types = new Map(base.ledger.accounts.map((acct) => [acct.id, acct.type]));
   const pair = pairByHand(a, b, (id) => accountKind(types.get(id) ?? ""));
   if (typeof pair === "string") throw new CorrectionError(pair);
@@ -361,9 +387,12 @@ export async function undoForVisitor(base: BaseSnapshot, state: VisitorState, co
       throw new CorrectionError("a later correction changed the same transactions; undo that one first");
     }
     if (c.transfer.action === "unlink") {
+      // Decided (#29): as in the database version, an unlink overtaken by a later pairing is final.
       if (effectiveLink(base, state, outTransactionId) || effectiveLink(base, state, inTransactionId)) {
         throw new CorrectionError(RELINKED);
       }
+      const namedBefore = c.transfer.namedBefore;
+      if ([outTransactionId, inTransactionId].some((id) => !namedBefore?.includes(id) && namedOutOfTransfers(effective(base, state, id)?.categoryId))) throw new CorrectionError(NAMED_SINCE);
       setPair(base, state, c.transfer, true);
     } else {
       if (effectiveLink(base, state, outTransactionId)?.transferWith !== inTransactionId) throw new CorrectionError("this pair is no longer linked; undo the later change first");

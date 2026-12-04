@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { SCREENSHOT_DIR } from "./helpers";
+import { freeTwoSavingsTransfers, SCREENSHOT_DIR, undoRecentCorrections } from "./helpers";
 import { axeContrast, BACKGROUND, chooseTheme, computedContrast, contrastRatio, deltaE, focusRings, hue, THEME_KEY, type Theme } from "./theme-helpers";
 
 // Issue #9: light, dark and match-my-device themes.
@@ -249,6 +249,18 @@ for (const theme of THEMES) {
       await expect(page.getByRole("dialog").getByTestId("transfer-pair")).toBeVisible();
       expect(await axeContrast(page), "transfer section").toEqual([]);
       expect(await computedContrast(page), "transfer section").toEqual([]);
+      await page.keyboard.press("Escape");
+
+      // And on a side freed by "Not a transfer", which lists the transactions it could be linked to (#29).
+      await freeTwoSavingsTransfers(page);
+      await expect(page.getByTestId("other-side-hint").first()).toBeVisible();
+      expect(await computedContrast(page), "freed rows").toEqual([]);
+      await page.getByTestId("correct").first().click();
+      await expect(page.getByRole("dialog").getByTestId("transfer-candidates").getByTestId("link-transfer")).toBeVisible();
+      expect(await axeContrast(page), "candidate list").toEqual([]);
+      expect(await computedContrast(page), "candidate list").toEqual([]);
+      await page.keyboard.press("Escape");
+      await undoRecentCorrections(page);
     });
 
     test("check 5: chart series are distinguishable from each other and the background; stale and uncertain marks read as warnings", async ({ page }) => {

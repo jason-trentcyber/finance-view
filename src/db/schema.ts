@@ -182,6 +182,11 @@ export interface TransferChange {
   kind: "transfer" | "card_payment" | "contribution";
   /** For an unlink: the pair was already excluded from matching, so undo leaves that exclusion in place. */
   excludedBefore?: boolean;
+  /**
+   * For an unlink: the sides already named as income, spending or a debt payment when it was made, which
+   * only a pair linked by hand can have. Undo is refused for a side named that way since, not for these.
+   */
+  namedBefore?: number[];
 }
 
 /** A correction a person made, with enough recorded to undo it exactly. */

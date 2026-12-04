@@ -90,6 +90,12 @@ export function pairByHand(a: Side, b: Side, kindOf: (accountId: string) => Acco
   return { outTransactionId: out.id, inTransactionId: inn.id, kind: kindOfTransfer(kindOf(inn.accountId)) };
 }
 
+/** Whether a category is one matching never pairs: income, spending or a loan payment. Unnamed and transfer categories are not. */
+export function namedOutOfTransfers(categoryId: string | null | undefined): boolean {
+  const kind = getCategory(categoryId)?.kind;
+  return !!kind && kind !== "transfer";
+}
+
 /** How far either side of a transaction to look for its other half when a person links by hand. */
 export const HAND_LINK_WINDOW_DAYS = 31;
 
@@ -98,9 +104,11 @@ export const HAND_LINK_WINDOW_DAYS = 31;
  * part of a transfer, the same amount the other way, in another account,
  * within a month either side. Nearest date first. As in matching, nothing
  * already named as income, spending or a loan payment is offered, so a card
- * purchase and its reimbursement are never suggested as a transfer.
+ * purchase and its reimbursement are never suggested as a transfer. Nor is
+ * a transaction the person has already said is not the other half
+ * (`notTransferWith`): the pair just rejected must not be the first offered.
  */
-export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKind: string | null; categoryId: string | null }>(
+export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKind: string | null; categoryId: string | null; notTransferWith?: readonly number[] }>(
   tx: T,
   all: readonly T[],
   kindOf: (accountId: string) => AccountKind,
@@ -112,12 +120,29 @@ export function linkCandidates<T extends Side & { postedOn: IsoDate; transferKin
   };
   if (!eligible(tx)) return [];
   return all
-    .filter((o) => eligible(o) && o.amountCents === -tx.amountCents && typeof pairByHand(tx, o, kindOf) !== "string")
+    .filter((o) => eligible(o) && o.amountCents === -tx.amountCents && !tx.notTransferWith?.includes(o.id) && typeof pairByHand(tx, o, kindOf) !== "string")
     .map((o) => ({ o, gap: Math.abs(daysBetween(tx.postedOn, o.postedOn)) }))
     .filter((c) => c.gap <= HAND_LINK_WINDOW_DAYS)
     .sort((x, y) => x.gap - y.gap || x.o.id - y.o.id)
     .slice(0, limit)
     .map((c) => c.o);
+}
+
+/**
+ * Unlinked transactions by amount, each bucket in the order given, so finding
+ * one transaction's possible other sides does not scan the whole history.
+ * A bucket is appended to, not copied: many transactions of one amount (a
+ * monthly transfer over years) must not make building this quadratic.
+ */
+export function unlinkedByAmount<T extends { amountCents: number; transferKind: string | null }>(all: readonly T[]): Map<number, T[]> {
+  const index = new Map<number, T[]>();
+  for (const t of all) {
+    if (t.transferKind) continue;
+    const bucket = index.get(t.amountCents);
+    if (bucket) bucket.push(t);
+    else index.set(t.amountCents, [t]);
+  }
+  return index;
 }
 
 export function accountKind(type: string): AccountKind {

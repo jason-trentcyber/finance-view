@@ -7,7 +7,7 @@ import { nameTransactions } from "@/ingest/ingest";
 import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
 import { normalizeDescription, ruleMatches } from "@/naming/rules";
 import { CorrectionError } from "./errors";
-import { undoTransferChange } from "./transfers";
+import { rowId, undoTransferChange } from "./transfers";
 
 export { CorrectionError };
 
@@ -22,7 +22,7 @@ const categoryIds = CATEGORIES.map((c) => c.id) as [CategoryId, ...CategoryId[]]
  */
 export const correctionInput = z
   .object({
-    transactionId: z.number().int().positive(),
+    transactionId: rowId,
     readableName: z.string().trim().min(1).max(80),
     categoryId: z.enum(categoryIds),
     rule: z
@@ -119,6 +119,8 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
  * transactions, since undoing it would silently overwrite that later one.
  */
 export async function undoCorrection(db: Db, correctionId: number, provider: NamingProvider = defaultNamingProvider()) {
+  // An id no row could have is not found, rather than an error from the database.
+  if (!rowId.safeParse(correctionId).success) throw new CorrectionError("correction not found");
   const renamed = await db.transaction(async (tx) => {
     // Locked, so two undos of one correction at once cannot both act on it.
     const [c] = await tx.select().from(corrections).where(eq(corrections.id, correctionId)).for("update");

@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { accounts, annotations, balances, bankTransactions, holdings, householdMeta, securities, transferLinks } from "@/db/schema";
+import { accounts, annotations, balances, bankTransactions, holdings, householdMeta, securities, transferExclusions, transferLinks } from "@/db/schema";
 import type { IsoDate } from "@/domain/dates";
 import type { LedgerAccount, LedgerBalance, LedgerHolding, LedgerTransaction } from "@/domain/ledger";
 
@@ -36,8 +36,10 @@ export async function loadAccounts(db: Db): Promise<LedgerAccount[]> {
   }));
 }
 
+const NONE: readonly number[] = Object.freeze([]);
+
 export async function loadTransactions(db: Db): Promise<LedgerTransaction[]> {
-  const [rows, links] = await Promise.all([
+  const [rows, links, exclusions] = await Promise.all([
     db
       .select({
         id: bankTransactions.id,
@@ -53,13 +55,20 @@ export async function loadTransactions(db: Db): Promise<LedgerTransaction[]> {
       .leftJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
       .orderBy(asc(bankTransactions.postedOn), asc(bankTransactions.id)),
     db.select().from(transferLinks),
+    db.select().from(transferExclusions),
   ]);
   const sides = new Map<number, Pick<LedgerTransaction, "transferKind" | "transferWith">>();
   for (const l of links) {
     sides.set(l.outTransactionId, { transferKind: l.kind, transferWith: l.inTransactionId });
     sides.set(l.inTransactionId, { transferKind: l.kind, transferWith: l.outTransactionId });
   }
-  return rows.map((r) => ({ ...r, ...(sides.get(r.id) ?? { transferKind: null, transferWith: null }) }));
+  // Pairs a person said are not a transfer, by each side, so neither is offered the other again.
+  const not = new Map<number, number[]>();
+  for (const e of exclusions) {
+    not.set(e.outTransactionId, [...(not.get(e.outTransactionId) ?? []), e.inTransactionId]);
+    not.set(e.inTransactionId, [...(not.get(e.inTransactionId) ?? []), e.outTransactionId]);
+  }
+  return rows.map((r) => ({ ...r, ...(sides.get(r.id) ?? { transferKind: null, transferWith: null }), notTransferWith: not.get(r.id)?.sort((a, b) => a - b) ?? NONE }));
 }
 
 export async function loadLedger(db: Db): Promise<Ledger> {

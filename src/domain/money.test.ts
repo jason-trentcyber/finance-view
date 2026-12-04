@@ -34,6 +34,7 @@ const tx = (accountId: string, postedOn: string, amountCents: number, categoryId
   status: categoryId ? "rule" : "needs_review",
   transferKind,
   transferWith: null,
+  notTransferWith: [],
 });
 
 const salary = () => tx("chk", "2026-01-01", 500_000, "salary");

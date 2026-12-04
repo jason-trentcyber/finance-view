@@ -25,6 +25,7 @@ const charge = (postedOn: string, cents: number, name: string, categoryId = "sub
   status: "rule",
   transferKind: null,
   transferWith: null,
+  notTransferWith: [],
 });
 const monthly = (name: string, from: string, n: number, cents: (i: number) => number, day = 14) =>
   Array.from({ length: n }, (_, i) => charge(addMonths(from, i, day), cents(i), name));

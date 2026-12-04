@@ -36,6 +36,8 @@ export interface LedgerTransaction {
   transferKind: "transfer" | "card_payment" | "contribution" | null;
   /** The transaction on the other side of that move, or null. */
   transferWith: number | null;
+  /** Transactions a person has said this one is not a transfer with. Never offered as its other side again. */
+  notTransferWith: readonly number[];
 }
 
 export interface LedgerBalance {
