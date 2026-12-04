@@ -310,4 +310,21 @@ describe("a sync into the database", () => {
     await expect(run(bridge)).rejects.toThrow("synthetic household");
     expect(bridge.calls).toHaveLength(0);
   });
+
+  it("keeps asking for an added account's year until a sync comes back with no problem", async () => {
+    await run(fakeBridge([CHECKING]), { "ACT-checking": CHOICES["ACT-checking"]! });
+    // The card is added, and its first sync comes back with a problem and none of its history.
+    const troubled = fakeBridge([CHECKING, { ...CARD, txs: [] }], { errlist: ["Summit Card Services (invented) needs you to sign in again"] });
+    const first = await run(troubled, CHOICES, addDays(TODAY, 1));
+    expect(first).toMatchObject({ status: "synced", requests: 5, inserted: 0 });
+    expect((await h.db.select().from(accounts)).map((a) => a.id)).toContain(accountId("ACT-card"));
+    // The card is known now, but its year is still owed.
+    const healthy = fakeBridge([CHECKING, CARD]);
+    const second = await run(healthy, CHOICES, addDays(TODAY, 2));
+    expect(second).toMatchObject({ status: "synced", requests: 5, inserted: 2, errors: [] });
+    expect(healthy.calls[0]!.from).toBe(addDays(TODAY, 2 - 365));
+    // Once it has come back clean, only the recent days are asked for.
+    const third = fakeBridge([CHECKING, CARD]);
+    expect(await run(third, CHOICES, addDays(TODAY, 3))).toMatchObject({ requests: 1, inserted: 0 });
+  });
 });

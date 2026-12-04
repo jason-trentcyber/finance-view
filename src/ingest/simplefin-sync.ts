@@ -27,6 +27,8 @@ import {
 export type AccountChoices = Record<string, { name: string; type: SimplefinAccountType | "skip" }>;
 
 const SYNCED_THROUGH = "simplefin_synced_through";
+/** Set while a year-long sync has not yet come back clean, so the year is asked for again until one does. */
+const YEAR_OWED = "simplefin_year_owed";
 /** An account whose first transaction is later than this many days after the start asked for is reported as short. */
 const SHORT_HISTORY_SLACK_DAYS = 35;
 
@@ -114,8 +116,9 @@ export async function syncSimplefin(
   const chosen = Object.entries(options.choices).filter(([, c]) => c.type !== "skip");
   const chosenIds = chosen.map(([id]) => accountId(id));
   const known = chosenIds.length ? await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.id, chosenIds)) : [];
-  // A year is asked for whenever an account is new here: the very first sync, and the first after an account is added.
-  const firstSync = known.length < chosenIds.length || chosenIds.length === 0;
+  // A year is asked for whenever an account is new here: the very first sync, and the first after an account is
+  // added. It stays owed until a sync comes back with no problem reported, since a problem may have cut it short.
+  const firstSync = known.length < chosenIds.length || chosenIds.length === 0 || (await meta(db, YEAR_OWED)) !== null;
   const range = syncRange(options.today, await meta(db, SYNCED_THROUGH), firstSync);
 
   const data = await fetchAll(options.access, range, options.fetch);
@@ -156,8 +159,12 @@ export async function syncSimplefin(
     }
   }
 
-  // With a problem reported, the marker stays where it was, so the next sync asks for these days again.
-  if (data.errors.length === 0) {
+  // With a problem reported, the marker stays where it was, so the next sync asks for these days again,
+  // and a year that was being asked for is asked for again.
+  if (data.errors.length > 0) {
+    if (firstSync) await db.insert(householdMeta).values({ key: YEAR_OWED, value: options.today }).onConflictDoNothing();
+  } else {
+    await db.delete(householdMeta).where(eq(householdMeta.key, YEAR_OWED));
     await db.insert(householdMeta).values({ key: SYNCED_THROUGH, value: options.today }).onConflictDoUpdate({ target: householdMeta.key, set: { value: options.today } });
   }
 

@@ -8,8 +8,8 @@
  *   FINANCE_VIEW_SIMPLEFIN_ACCESS_FILE       a file holding the access URL (npm run simplefin:claim writes it)
  *   FINANCE_VIEW_SIMPLEFIN_ACCOUNTS_FILE     a JSON file saying what each account is; created on the first run
  *
- * Prints counts, and any problem the Bridge reports in the Bridge's own words. No account name,
- * transaction text or amount is printed.
+ * Prints counts. A problem the Bridge reports is printed in the Bridge's own words, which may name an
+ * institution; nothing else from an account or a transaction is printed.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { openDb } from "../src/db/client";
