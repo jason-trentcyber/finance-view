@@ -43,6 +43,11 @@ export function CustomizeDashboard({
       const next = on ? [...selected, id] : selected.filter((x) => x !== id);
       return { ...d, filter: { ...d.filter, accountIds: next.length === accounts.length ? null : next } };
     });
+  const toggleNetWorth = (id: string, leftOut: boolean) =>
+    setDraft((d) => {
+      const rest = d.filter.notInNetWorth.filter((x) => x !== id);
+      return { ...d, filter: { ...d.filter, notInNetWorth: leftOut ? [...rest, id] : rest } };
+    });
   const setRange = (end: "from" | "to", value: string) =>
     setDraft((d) => {
       if (value === ALL) return { ...d, filter: { ...d.filter, range: null } };
@@ -120,6 +125,21 @@ export function CustomizeDashboard({
         </fieldset>
 
         <fieldset>
+          <legend className="mb-1 text-sm font-medium">Leave out of net worth</legend>
+          <p className="mb-2 text-sm text-muted-foreground">These accounts still show everywhere else, with their transactions.</p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {accounts.map((a) => (
+              <div key={a.id} className="flex items-center gap-2">
+                <Checkbox id={`nw-${a.id}`} checked={draft.filter.notInNetWorth.includes(a.id)} onCheckedChange={(v) => toggleNetWorth(a.id, v === true)} aria-label={`Leave ${a.name} out of net worth`} data-testid={`leave-out-${a.id}`} />
+                <Label htmlFor={`nw-${a.id}`} className="font-normal">
+                  {a.name}
+                </Label>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
           <legend className="mb-2 text-sm font-medium">Months</legend>
           <div className="grid grid-cols-2 gap-3">
             {(["from", "to"] as const).map((end) => (
@@ -144,7 +164,7 @@ export function CustomizeDashboard({
         </fieldset>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => setDraft({ widgets: WIDGETS.map((w) => ({ id: w.id, visible: true })), filter: { accountIds: null, range: null } })}>
+          <Button variant="ghost" onClick={() => setDraft({ widgets: WIDGETS.map((w) => ({ id: w.id, visible: true })), filter: { accountIds: null, range: null, notInNetWorth: [] } })}>
             Reset
           </Button>
           <Button onClick={save} disabled={pending || selected.length === 0} data-testid="save-config">
