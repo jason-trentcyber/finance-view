@@ -1,6 +1,6 @@
 # ADR-0006: SimpleFIN Bridge as the bank aggregator
 
-Status: proposed 2026-12-03, in the pull request for issue #33. Decided when the maintainer merges it. Settles the aggregator open item of ADR-0003 and changes the order in its clause 1: the aggregator adapter is built before file import.
+Status: proposed 2026-12-03, in the pull request for issue #33. Decided when the maintainer merges it. Settles the aggregator open item of ADR-0003 and changes the order in its clause 1: the aggregator adapter is built before file import. The window length and request count in clause 5 are superseded by ADR-0007.
 
 ## Context
 

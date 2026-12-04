@@ -1,7 +1,7 @@
 import { FreshnessNote, PageHeader, Section, Stat } from "@/components/bits";
 import { ValueChart } from "@/components/charts";
 import { addDays, formatDate, formatMonth, monthKey } from "@/domain/dates";
-import { allocation, ASSET_CLASS_LABELS, latestHoldings, summarize, valuationPeriods, type ValuationPeriod } from "@/domain/investments";
+import { accountValues, allocation, ASSET_CLASS_LABELS, latestHoldings, summarize, valuationPeriods, type ValuationPeriod } from "@/domain/investments";
 import { isInvestmentAccount } from "@/domain/ledger";
 import { freshness } from "@/domain/staleness";
 import { money, percent } from "@/lib/format";
@@ -25,6 +25,8 @@ export default async function InvestmentsPage() {
   const accounts = ledger.accounts.filter((a) => isInvestmentAccount(a.type));
   const holdings = latestHoldings(ledger.holdings.filter((h) => accounts.some((a) => a.id === h.accountId)));
   const alloc = allocation(holdings);
+  // An account with no holdings still has a value: its latest balance.
+  const values = accountValues(accounts.map((a) => a.id), holdings, ledger.balances);
   const allPeriods = accounts.flatMap((a) => valuationPeriods(a.id, ledger.balances, ledger.transactions));
   const total = summarize(allPeriods);
 
@@ -32,12 +34,21 @@ export default async function InvestmentsPage() {
     <>
       <PageHeader title="Investments" />
       <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="investment-summary">
-        <Stat label="Value now" value={money(holdings.reduce((s, h) => s + h.valueCents, 0), { whole: true })} note="latest valuation of each account" />
+        <Stat label="Value now" value={money(values.reduce((s, v) => s + v.valueCents, 0), { whole: true })} note="latest valuation of each account" />
         <Stat label="Contributions" value={money(total.contributionsCents, { whole: true, signed: true })} note="money put in" />
         <Stat label="Market change" value={money(total.marketChangeCents, { whole: true, signed: true })} note="prices, dividends and interest, less fees" />
         <Stat label="Change in value" value={money(total.changeCents, { whole: true, signed: true })} note="contributions plus market change" />
       </div>
 
+      {accounts.length === 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="no-investment-accounts">
+          No brokerage or retirement account is connected.
+        </p>
+      ) : holdings.length === 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="no-holdings">
+          These accounts arrive with a total only, not what they hold, so there is no allocation or list of holdings to show.
+        </p>
+      ) : (
       <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2">
         <Section title="Allocation" aside={`latest holdings`}>
           <ul className="space-y-2">
@@ -79,15 +90,26 @@ export default async function InvestmentsPage() {
           </table>
         </Section>
       </div>
+      )}
 
       {accounts.map((a) => {
         const periods = valuationPeriods(a.id, ledger.balances, ledger.transactions);
         const vals = ledger.balances.filter((b) => b.accountId === a.id).sort((x, y) => (x.asOf < y.asOf ? -1 : 1));
+        const value = values.find((v) => v.accountId === a.id);
         return (
           <Section key={a.id} title={a.name} aside={<FreshnessNote account={a} freshness={freshness(a, ledger.today)} />} className="mt-10" data-testid={`investment-${a.id}`}>
             <p className="mb-2 text-xs text-muted-foreground">
               {a.institution} · {vals.length} valuations{a.type === "retirement" ? ", sent quarterly" : ""}
             </p>
+            {value?.asOf ? (
+              <p className="mb-3 text-2xl tabular-nums" data-testid="account-value">
+                {money(value.valueCents, { whole: true })} <span className="text-xs text-muted-foreground">on {formatDate(value.asOf)}</span>
+              </p>
+            ) : null}
+            {periods.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Change in value appears once there are two valuations to compare.</p>
+            ) : (
+            <>
             <ValueChart data={vals.map((v) => ({ label: formatDate(v.asOf), value: v.balanceCents / 100 }))} />
             <table className="mt-3 w-full table-fixed text-xs sm:text-sm" data-testid="value-change-table">
               <thead>
@@ -111,6 +133,8 @@ export default async function InvestmentsPage() {
                 ))}
               </tbody>
             </table>
+            </>
+            )}
           </Section>
         );
       })}
