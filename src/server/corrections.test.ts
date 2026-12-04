@@ -5,7 +5,7 @@ import { annotations, bankTransactions, rules } from "@/db/schema";
 import { ingest } from "@/ingest/ingest";
 import { FakeNamingProvider } from "@/naming/provider";
 import { seedSynthetic } from "@/synthetic/seed";
-import { correctTransaction, CorrectionError, suggestPattern, undoCorrection } from "./corrections";
+import { correctTransaction, CorrectionError, listCorrections, suggestPattern, undoCorrection } from "./corrections";
 
 let h: DbHandle;
 beforeAll(async () => {
@@ -114,3 +114,39 @@ describe("check 7 through the application path", () => {
     expect(await snapshot()).toEqual(before);
   });
 });
+
+describe("a category without a name", () => {
+  let d: DbHandle;
+  beforeAll(async () => {
+    d = await openTestDb();
+    await seedSynthetic(d.db);
+  });
+  afterAll(async () => d.close());
+  const stall = async () =>
+    (
+      await d.db
+        .select({ id: bankTransactions.id, name: annotations.readableName, categoryId: annotations.categoryId, status: annotations.status })
+        .from(bankTransactions)
+        .innerJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+        .where(eq(bankTransactions.originalDescription, "SQ *MRKT STALL 7"))
+    )[0]!;
+
+  it("gives the transaction its category, leaves it unnamed and out of the review queue, and undo puts it back", async () => {
+    const before = await stall();
+    expect(before).toMatchObject({ name: null, categoryId: null, status: "needs_review" });
+    const { correctionId, affected } = await correctTransaction(d.db, { transactionId: before.id, readableName: "   ", categoryId: "groceries", rule: null });
+    expect(affected).toBe(1);
+    expect(await stall()).toMatchObject({ name: null, categoryId: "groceries", status: "manual" });
+    expect((await listCorrections(d.db, 1))[0]!.summary).toBe("SQ *MRKT STALL 7 → Groceries");
+    await undoCorrection(d.db, correctionId);
+    expect(await stall()).toEqual(before);
+  });
+
+  it("refuses a rule without a name, and saves nothing", async () => {
+    const before = await stall();
+    await expect(correctTransaction(d.db, { transactionId: before.id, readableName: "", categoryId: "groceries", rule: { pattern: "MRKT STALL", match: "contains" } })).rejects.toThrow("a rule needs a name");
+    expect(await stall()).toEqual(before);
+    expect(await d.db.select().from(rules).where(eq(rules.origin, "user"))).toEqual([]);
+  });
+});
+
