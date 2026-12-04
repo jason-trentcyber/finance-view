@@ -13,4 +13,5 @@ An ADR records what was decided and why. A mechanism is tried in a throwaway spi
 | 0003 | Data in and readable transactions | decided; aggregator settled, and the order of clause 1 changed, by ADR-0006; model choice open |
 | 0004 | AI-first delivery method | decided |
 | 0005 | Public demo hosting and visitor isolation | proposed in the pull request for #11; decided on merge |
-| 0006 | SimpleFIN Bridge as the bank aggregator | proposed in the pull request for #33; decided on merge |
+| 0006 | SimpleFIN Bridge as the bank aggregator | decided; the window in clause 5 superseded by ADR-0007 |
+| 0007 | SimpleFIN is asked for 45 days at a time | proposed in the pull request for #37; decided on merge |

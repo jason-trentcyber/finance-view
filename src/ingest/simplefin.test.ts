@@ -106,11 +106,11 @@ describe("amounts from the Bridge", () => {
 });
 
 describe("the date range a sync asks for", () => {
-  it("covers a year in windows of at most 90 days, with no gap and no overlap", () => {
+  it("covers a year in windows of at most 45 days, with no gap and no overlap", () => {
     const range = syncRange(TODAY, null, true);
     const parts = windows(range.from, range.until);
     expect(range).toEqual({ from: addDays(TODAY, -365), until: addDays(TODAY, 1) });
-    expect(parts).toHaveLength(5);
+    expect(parts).toHaveLength(9);
     expect(parts[0]!.from).toBe(range.from);
     expect(parts.at(-1)!.until).toBe(range.until);
     parts.forEach((p, i) => {
@@ -151,7 +151,7 @@ describe("the credential", () => {
   it("is sent as a header and is in no URL", async () => {
     const bridge = fakeBridge([CHECKING]);
     await fetchAll(ACCESS, syncRange(TODAY, null, true), bridge.fetch);
-    expect(bridge.calls).toHaveLength(5);
+    expect(bridge.calls).toHaveLength(9);
     for (const c of bridge.calls) {
       expect(c.url.startsWith("https://bridge.example.test/simplefin/accounts?version=2&")).toBe(true);
       expect(c.url).not.toContain(USER);
@@ -227,7 +227,7 @@ describe("a sync into the database", () => {
   it("stores the bank's text, amount and date as received, a year back, and skips what has not posted", async () => {
     const bridge = fakeBridge([CHECKING, CARD]);
     const result = await run(bridge);
-    expect(result).toMatchObject({ status: "synced", requests: 5, accounts: 2, inserted: 6, skipped: 0, errors: [], from: addDays(TODAY, -365) });
+    expect(result).toMatchObject({ status: "synced", requests: 9, accounts: 2, inserted: 6, skipped: 0, errors: [], from: addDays(TODAY, -365) });
     const stored = await rows();
     expect(stored.map((r) => [r.accountId, r.externalId, r.postedOn, r.amountCents, r.originalDescription, r.originalBalanceCents])).toEqual([
       [accountId("ACT-card"), "t1", addDays(TODAY, -40), -81244, "AIRLINE TICKET 0042", null],
@@ -267,7 +267,7 @@ describe("a sync into the database", () => {
     await run(fakeBridge([CHECKING]), { "ACT-checking": CHOICES["ACT-checking"]! });
     const bridge = fakeBridge([CHECKING, CARD]);
     const result = await run(bridge, CHOICES, addDays(TODAY, 1));
-    expect(result).toMatchObject({ status: "synced", requests: 5, inserted: 2 });
+    expect(result).toMatchObject({ status: "synced", requests: 9, inserted: 2 });
   });
 
   it("leaves out an account marked skip", async () => {
@@ -316,12 +316,12 @@ describe("a sync into the database", () => {
     // The card is added, and its first sync comes back with a problem and none of its history.
     const troubled = fakeBridge([CHECKING, { ...CARD, txs: [] }], { errlist: ["Summit Card Services (invented) needs you to sign in again"] });
     const first = await run(troubled, CHOICES, addDays(TODAY, 1));
-    expect(first).toMatchObject({ status: "synced", requests: 5, inserted: 0 });
+    expect(first).toMatchObject({ status: "synced", requests: 9, inserted: 0 });
     expect((await h.db.select().from(accounts)).map((a) => a.id)).toContain(accountId("ACT-card"));
     // The card is known now, but its year is still owed.
     const healthy = fakeBridge([CHECKING, CARD]);
     const second = await run(healthy, CHOICES, addDays(TODAY, 2));
-    expect(second).toMatchObject({ status: "synced", requests: 5, inserted: 2, errors: [] });
+    expect(second).toMatchObject({ status: "synced", requests: 9, inserted: 2, errors: [] });
     expect(healthy.calls[0]!.from).toBe(addDays(TODAY, 2 - 365));
     // Once it has come back clean, only the recent days are asked for.
     const third = fakeBridge([CHECKING, CARD]);
