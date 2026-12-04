@@ -1,0 +1,175 @@
+import { eq, inArray, min, sql } from "drizzle-orm";
+import type { Db } from "@/db/client";
+import { isMarkedSynthetic } from "@/db/safety";
+import { accounts, bankTransactions, householdMeta } from "@/db/schema";
+import { addDays, type IsoDate } from "@/domain/dates";
+import type { NamingProvider } from "@/naming/provider";
+import { ingest, type IngestionBatch, type IngestionSource, type IngestResult } from "./ingest";
+import {
+  ACCOUNT_TYPES,
+  classOf,
+  fetchAll,
+  guessType,
+  SimplefinError,
+  syncRange,
+  type Fetch,
+  type SimplefinAccess,
+  type SimplefinAccount,
+  type SimplefinAccountType,
+} from "./simplefin";
+
+/**
+ * What each SimpleFIN account is. The Bridge does not say whether an account
+ * is a card or a checking account, and the answer decides whether its balance
+ * is something owned or something owed. So a person confirms it: the file
+ * lives outside the repository, and an account that is not in it is not imported.
+ */
+export type AccountChoices = Record<string, { name: string; type: SimplefinAccountType | "skip" }>;
+
+const SYNCED_THROUGH = "simplefin_synced_through";
+/** An account whose first transaction is later than this many days after the start asked for is reported as short. */
+const SHORT_HISTORY_SLACK_DAYS = 35;
+
+export const accountId = (simplefinId: string) => `simplefin:${simplefinId}`;
+
+export function checkChoices(value: unknown): AccountChoices {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SimplefinError("The accounts file is not a JSON object.");
+  for (const [id, entry] of Object.entries(value as Record<string, { type?: unknown }>)) {
+    if (entry?.type !== "skip" && !ACCOUNT_TYPES.includes(entry?.type as SimplefinAccountType)) {
+      throw new SimplefinError(`The accounts file gives ${id} a type that is not one of: ${ACCOUNT_TYPES.join(", ")}, skip.`);
+    }
+  }
+  return value as AccountChoices;
+}
+
+/** The accounts the Bridge returned that the file does not mention yet, each with a first guess for a person to check. */
+export function missingChoices(found: readonly SimplefinAccount[], choices: AccountChoices): AccountChoices {
+  const out: AccountChoices = {};
+  for (const a of found) if (!choices[a.id]) out[a.id] = { name: `${a.institution}: ${a.name}`, type: guessType(a.name) };
+  return out;
+}
+
+/** The fetched accounts as an ingestion batch, the same shape every other source produces (ADR-0003). */
+export class SimplefinSource implements IngestionSource {
+  readonly id = "simplefin";
+  constructor(
+    private readonly found: readonly SimplefinAccount[],
+    private readonly choices: AccountChoices,
+  ) {}
+
+  async read(): Promise<IngestionBatch> {
+    const batch: Required<Pick<IngestionBatch, "transactions" | "balances">> = { transactions: [], balances: [] };
+    for (const a of this.found) {
+      const type = this.choices[a.id]?.type;
+      if (!type || type === "skip") continue;
+      const id = accountId(a.id);
+      for (const t of a.transactions) {
+        // The bank's text, amount and date as received. The Bridge sends no running balance.
+        batch.transactions.push({ accountId: id, externalId: t.externalId, postedOn: t.postedOn, amountCents: t.amountCents, description: t.description, balanceCents: null });
+      }
+      // The Bridge reports what is owed on a card or loan as a negative balance; this product stores it as a positive amount owed.
+      const balanceCents = classOf(type) === "liability" && a.balanceCents !== 0 ? -a.balanceCents : a.balanceCents;
+      batch.balances.push({ accountId: id, asOf: a.balanceOn, balanceCents, source: "statement" });
+    }
+    return batch;
+  }
+}
+
+export type SyncResult =
+  | {
+      status: "needs-account-types";
+      /** To be added to the accounts file and checked by a person. Nothing was imported. */
+      missing: AccountChoices;
+      requests: number;
+    }
+  | ({
+      status: "synced";
+      requests: number;
+      from: IsoDate;
+      until: IsoDate;
+      accounts: number;
+      skippedAccounts: number;
+      /** Problems the Bridge reported. When there are any, the next sync asks for the same days again. */
+      errors: string[];
+      /** Accounts whose bank returned less history than was asked for, with the first day it did return. */
+      shortHistory: { account: string; from: IsoDate | null }[];
+    } & IngestResult);
+
+async function meta(db: Db, key: string): Promise<string | null> {
+  const [row] = await db.select().from(householdMeta).where(eq(householdMeta.key, key));
+  return row?.value ?? null;
+}
+
+/**
+ * One sync. Everything is fetched before anything is written, so a failed
+ * request imports nothing. Importing the same transaction twice changes
+ * nothing (`ingest` skips a record it already has).
+ */
+export async function syncSimplefin(
+  db: Db,
+  options: { access: SimplefinAccess; choices: AccountChoices; fetch: Fetch; provider: NamingProvider; today: IsoDate },
+): Promise<SyncResult> {
+  if (await isMarkedSynthetic(db)) throw new SimplefinError("This database holds the synthetic household. Real accounts are not synced into it.");
+
+  const chosen = Object.entries(options.choices).filter(([, c]) => c.type !== "skip");
+  const chosenIds = chosen.map(([id]) => accountId(id));
+  const known = chosenIds.length ? await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.id, chosenIds)) : [];
+  // A year is asked for whenever an account is new here: the very first sync, and the first after an account is added.
+  const firstSync = known.length < chosenIds.length || chosenIds.length === 0;
+  const range = syncRange(options.today, await meta(db, SYNCED_THROUGH), firstSync);
+
+  const data = await fetchAll(options.access, range, options.fetch);
+  const missing = missingChoices(data.accounts, options.choices);
+  if (Object.keys(missing).length) return { status: "needs-account-types", missing, requests: data.requests };
+
+  const included = data.accounts.filter((a) => options.choices[a.id]!.type !== "skip");
+  const batch = await new SimplefinSource(data.accounts, options.choices).read();
+
+  if (included.length) {
+    await db
+      .insert(accounts)
+      .values(
+        included.map((a, i) => {
+          const type = options.choices[a.id]!.type as SimplefinAccountType;
+          return { id: accountId(a.id), name: a.name, institution: a.institution, type, class: classOf(type), source: "synced" as const, lastUpdatedAt: new Date(`${a.balanceOn}T00:00:00Z`), sortOrder: i + 1 };
+        }),
+      )
+      .onConflictDoUpdate({
+        target: accounts.id,
+        set: { name: sql`excluded.name`, institution: sql`excluded.institution`, type: sql`excluded.type`, class: sql`excluded.class`, lastUpdatedAt: sql`excluded.last_updated_at` },
+      });
+  }
+  const result = await ingest(db, batch, options.provider);
+
+  const shortHistory: { account: string; from: IsoDate | null }[] = [];
+  if (firstSync && included.length) {
+    const earliest = await db
+      .select({ id: bankTransactions.accountId, first: min(bankTransactions.postedOn) })
+      .from(bankTransactions)
+      .where(inArray(bankTransactions.accountId, included.map((a) => accountId(a.id))))
+      .groupBy(bankTransactions.accountId);
+    const firstBy = new Map(earliest.map((e) => [e.id, e.first]));
+    const expected = addDays(range.from, SHORT_HISTORY_SLACK_DAYS);
+    for (const a of included) {
+      const first = firstBy.get(accountId(a.id)) ?? null;
+      if (!first || first > expected) shortHistory.push({ account: accountId(a.id), from: first });
+    }
+  }
+
+  // With a problem reported, the marker stays where it was, so the next sync asks for these days again.
+  if (data.errors.length === 0) {
+    await db.insert(householdMeta).values({ key: SYNCED_THROUGH, value: options.today }).onConflictDoUpdate({ target: householdMeta.key, set: { value: options.today } });
+  }
+
+  return {
+    status: "synced",
+    requests: data.requests,
+    from: range.from,
+    until: range.until,
+    accounts: included.length,
+    skippedAccounts: data.accounts.length - included.length,
+    errors: data.errors,
+    shortHistory,
+    ...result,
+  };
+}
