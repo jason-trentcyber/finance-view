@@ -46,7 +46,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 {t.readableName ? (
                   <span className="truncate font-medium">{t.readableName}</span>
-                ) : (
+                ) : t.categoryId ? null : (
                   <Badge variant="outline" className="border-status-warning/40 bg-status-warning-bg text-status-warning">
                     Unnamed
                   </Badge>
@@ -73,7 +73,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
               <span className={cn("tabular-nums", t.amountCents > 0 && "text-status-good")}>{money(t.amountCents, { signed: true })}</span>
               <CorrectDialog
                 tx={{ id: t.id, originalDescription: t.originalDescription, readableName: t.readableName, categoryId: getCategory(t.categoryId)?.id ?? null, suggestedPattern: suggestPattern(t.originalDescription) }}
-                label={t.readableName ? "Correct" : "Name it"}
+                label="Edit"
                 transfer={transfer}
               />
             </div>

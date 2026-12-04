@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { annotations, bankTransactions, correctionChanges, corrections, rules } from "@/db/schema";
-import { CATEGORIES, type CategoryId } from "@/domain/categories";
+import { CATEGORIES, getCategory, type CategoryId } from "@/domain/categories";
 import { nameTransactions } from "@/ingest/ingest";
 import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
 import { normalizeDescription, ruleMatches } from "@/naming/rules";
@@ -23,7 +23,12 @@ const categoryIds = CATEGORIES.map((c) => c.id) as [CategoryId, ...CategoryId[]]
 export const correctionInput = z
   .object({
     transactionId: rowId,
-    readableName: z.string().trim().min(1).max(80),
+    /** Blank means no name: the transaction keeps reading as the bank wrote it and only gets its category. */
+    readableName: z
+      .string()
+      .trim()
+      .max(80)
+      .transform((s) => (s === "" ? null : s)),
     categoryId: z.enum(categoryIds),
     rule: z
       .object({
@@ -46,6 +51,13 @@ export function suggestPattern(description: string): string {
     .join(" ");
 }
 
+export const RULE_NEEDS_NAME = "a rule needs a name";
+
+/** What the list of changes says a transaction was changed to: its name, or its category when it was given no name. */
+export function correctedTo(input: { readableName: string | null; categoryId: string }): string {
+  return input.readableName ?? getCategory(input.categoryId)?.name ?? input.categoryId;
+}
+
 /**
  * Corrects a transaction's readable name and category. With a rule, the rule
  * is saved and applied to every existing transaction it matches that a person
@@ -57,6 +69,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(bankTransactions).where(eq(bankTransactions.id, input.transactionId));
     if (!target) throw new CorrectionError("transaction not found");
+    if (input.rule && input.readableName === null) throw new CorrectionError(RULE_NEEDS_NAME);
 
     let rule: typeof rules.$inferSelect | null = null;
     let affected: { id: number; description: string }[] = [{ id: target.id, description: target.originalDescription }];
@@ -64,7 +77,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
       if (!ruleMatches(input.rule, target.originalDescription)) throw new CorrectionError("the rule does not match this transaction");
       const [inserted] = await tx
         .insert(rules)
-        .values({ pattern: input.rule.pattern, match: input.rule.match, readableName: input.readableName, categoryId: input.categoryId, origin: "user" })
+        .values({ pattern: input.rule.pattern, match: input.rule.match, readableName: input.readableName!, categoryId: input.categoryId, origin: "user" })
         .returning();
       rule = inserted!;
       const all = await tx
@@ -83,7 +96,7 @@ export async function correctTransaction(db: Db, raw: CorrectionInput) {
     const [correction] = await tx
       .insert(corrections)
       .values({
-        summary: `${target.originalDescription} → ${input.readableName}${rule ? ` (rule: ${rule.match} "${rule.pattern}")` : ""}`,
+        summary: `${target.originalDescription} → ${correctedTo(input)}${rule ? ` (rule: ${rule.match} "${rule.pattern}")` : ""}`,
         ruleId: rule?.id ?? null,
         ruleSnapshot: rule,
       })

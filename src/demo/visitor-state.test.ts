@@ -191,6 +191,27 @@ describe("a visitor's view follows the database version exactly", () => {
     expect(visitorCorrections(visitor, 50).filter((c) => c.summary.startsWith("Not a transfer") || c.summary.startsWith("Linked as")).map((c) => c.id)).toEqual([10, 9, 8, 7, 6, 5]);
   });
 
+  it("a category without a name reads the same for a visitor as in the database, and a rule without a name is refused by both", async () => {
+    const visitor = newVisitorState("category-only", 0);
+    const provider = new FakeNamingProvider();
+    const input = { transactionId: idOf("SQ *MRKT STALL 7"), readableName: " ", categoryId: "groceries", rule: null } as const;
+    const fromDb = await correctTransaction(h.db, input);
+    const fromVisitor = correctForVisitor(base, visitor, input);
+    const seen = visitorLedger(base, visitor).transactions;
+    expect(view(seen)).toEqual(view((await loadLedger(h.db)).transactions));
+    expect(seen.find((t) => t.id === input.transactionId)).toMatchObject({ readableName: null, categoryId: "groceries", status: "manual" });
+    expect(visitorCorrections(visitor, 1)[0]!.summary).toBe("SQ *MRKT STALL 7 → Groceries");
+    expect((await listCorrections(h.db, 1))[0]!.summary).toBe("SQ *MRKT STALL 7 → Groceries");
+
+    const withRule = { ...input, rule: { pattern: "MRKT STALL", match: "contains" } } as const;
+    expect(await outcome(correctTransaction(h.db, withRule))).toBe(await outcome(() => correctForVisitor(base, visitor, withRule)));
+    expect(await outcome(() => correctForVisitor(base, visitor, withRule))).toContain("a rule needs a name");
+
+    await undoCorrection(h.db, fromDb.correctionId, provider);
+    await undoForVisitor(base, visitor, fromVisitor.correctionId, provider);
+    expect(view(visitorLedger(base, visitor).transactions)).toEqual(view((await loadLedger(h.db)).transactions));
+  });
+
   it("after 'not a transfer' a visitor is not offered the rejected partner, and is offered a freed side's other candidates", () => {
     const visitor = newVisitorState("freed", 0);
     const types = new Map(base.ledger.accounts.map((a) => [a.id, a.type]));
