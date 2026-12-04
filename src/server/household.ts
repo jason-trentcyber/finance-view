@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { annotations } from "@/db/schema";
 import type { DashboardConfig } from "@/config/dashboard";
 import type { IsoDate } from "@/domain/dates";
+import { isMarkedSynthetic } from "@/db/safety";
 import { visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
 import { listCorrections } from "./corrections";
 import { getDb } from "./db";
@@ -21,6 +22,8 @@ export interface Household {
   corrections(limit: number): Promise<Pick<CorrectionRow, "id" | "summary" | "undoneAt">[]>;
   reviewCount(): Promise<number>;
   today(): Promise<IsoDate>;
+  /** Whether this is the synthetic household: always in the demo, otherwise when the database carries the seed's marker. */
+  synthetic(): Promise<boolean>;
 }
 
 export async function getHousehold(): Promise<Household> {
@@ -34,6 +37,7 @@ export async function getHousehold(): Promise<Household> {
       corrections: async (limit) => visitorCorrections(visitor, limit),
       reviewCount: async () => ledger().transactions.filter((t) => t.status === "needs_review").length,
       today: async () => base.ledger.today,
+      synthetic: async () => true,
     };
   }
   const db = await getDb();
@@ -44,5 +48,6 @@ export async function getHousehold(): Promise<Household> {
     corrections: (limit) => listCorrections(db, limit),
     reviewCount: () => db.$count(annotations, eq(annotations.status, "needs_review")),
     today: () => getToday(db),
+    synthetic: () => isMarkedSynthetic(db),
   };
 }
