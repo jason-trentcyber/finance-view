@@ -104,6 +104,30 @@ export function allocation(holdings: readonly LedgerHolding[]): { assetClass: st
     .sort((a, b) => b.valueCents - a.valueCents);
 }
 
+export interface AccountValue {
+  accountId: string;
+  valueCents: number;
+  /** The date of the figure, or null when the account has neither holdings nor a balance. */
+  asOf: IsoDate | null;
+  from: "holdings" | "balance" | "none";
+}
+
+/**
+ * What each account is worth now: its latest holdings where it has any,
+ * otherwise its latest balance. Not every source sends holdings, and an
+ * account without them still has a value.
+ */
+export function accountValues(accountIds: readonly string[], holdings: readonly LedgerHolding[], balances: readonly LedgerBalance[]): AccountValue[] {
+  const latest = latestHoldings(holdings);
+  return accountIds.map((accountId) => {
+    const held = latest.filter((h) => h.accountId === accountId);
+    if (held.length) return { accountId, valueCents: held.reduce((s, h) => s + h.valueCents, 0), asOf: held[0]!.asOf, from: "holdings" as const };
+    const balance = balances.filter((b) => b.accountId === accountId).reduce<LedgerBalance | undefined>((a, b) => (!a || b.asOf > a.asOf ? b : a), undefined);
+    if (balance) return { accountId, valueCents: balance.balanceCents, asOf: balance.asOf, from: "balance" as const };
+    return { accountId, valueCents: 0, asOf: null, from: "none" as const };
+  });
+}
+
 export const ASSET_CLASS_LABELS: Record<string, string> = {
   us_equity: "US stocks",
   intl_equity: "International stocks",
