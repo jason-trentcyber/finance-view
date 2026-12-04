@@ -103,9 +103,9 @@ In order:
 1. Secrets, credentials or real financial data in the diff. Blocking.
 2. A path by which data could leave an instance without the opt-in in ADR-0003. Blocking.
 3. Anything that initiates or enables money movement. Blocking.
-4. New behaviour in ingestion or money arithmetic without a test that a plausible wrong result would fail. Blocking.
+4. New behaviour in ingestion, money arithmetic or naming by rules without a test that a plausible wrong result would fail. Blocking.
 5. A change that contradicts a decided ADR without a superseding ADR in the same pull request, or that edits a decided ADR's text. Blocking.
-6. A change to transaction naming, prompts or eval data without eval evidence. Blocking.
+6. A change to model-dependent transaction naming, to prompts or to eval data without eval evidence. Blocking. Naming by rules is not model-dependent and falls under item 4.
 7. Injection, request forgery, path traversal. Blocking.
 8. Style and clarity. Suggestions only.
 
@@ -122,7 +122,7 @@ The model-dependent part of this product is transaction naming and categorisatio
 - The golden set is synthetic or hand-curated. No real transaction text enters it.
 - The baseline is committed and is only raised by the maintainer.
 
-Money arithmetic (transfers, card payments, refunds, portfolio change) is deterministic and is covered by ordinary tests, not by the eval gate.
+Money arithmetic (transfers, card payments, refunds, portfolio change) is deterministic and is covered by ordinary tests, not by the eval gate. So is naming by rules: a rule or a fixed list that gives the same name and category for the same transaction every time, with no model involved. Anything that asks a model, or whose answer can differ between runs, is model-dependent and is gated.
 
 ## Ops loop
 
