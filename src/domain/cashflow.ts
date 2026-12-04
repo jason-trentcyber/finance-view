@@ -90,6 +90,22 @@ export function computeCashflow(
   return months.map((m) => out.get(m)!);
 }
 
+/**
+ * How much of the months' income and spending has no category yet. Until a
+ * person or a rule says what such a transaction is, it counts as income or
+ * spending by its direction alone, so an unmatched move between the
+ * household's own accounts can sit in both.
+ */
+export function uncategorizedTotals(months: readonly CashflowMonth[]): { incomeCents: number; spendingCents: number } {
+  let incomeCents = 0;
+  let spendingCents = 0;
+  for (const m of months) {
+    incomeCents += m.incomeByCategory[UNCATEGORIZED.id] ?? 0;
+    spendingCents += m.spendingByCategory[UNCATEGORIZED.id] ?? 0;
+  }
+  return { incomeCents, spendingCents };
+}
+
 /** Spending per category summed over months, largest first. */
 export function spendingByCategory(months: readonly CashflowMonth[]): { categoryId: string; cents: number }[] {
   const totals: Record<string, number> = {};
