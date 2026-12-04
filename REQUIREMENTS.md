@@ -1,6 +1,6 @@
 # Requirements
 
-Status: scope settled 2026-11-30. Milestone 1 is merged except its eval gate (#3). Milestone 2, the public demo, is live at <https://finance.jtrent.dev>. Milestone 3 is not started.
+Status: scope settled 2026-11-30. Milestone 1 is merged except its eval gate (#3). Milestone 2, the public demo, is live at <https://finance.jtrent.dev>. Milestone 3 has started with the bank aggregator adapter (#33, ADR-0006); nothing has run against real accounts yet.
 
 ## 1. What this is
 
@@ -34,8 +34,8 @@ Show, hide and reorder predefined widgets. Save account filters and date ranges.
 
 ## 6. Getting data in
 
-- File import (CSV, OFX/QFX, PDF statements) is the first-class path and is enough to run the product.
-- A bank aggregator is an optional adapter behind the same ingestion interface. No aggregator is chosen yet; see open items.
+- File import (CSV, OFX/QFX, PDF statements) is the path that needs no vendor. It is not built yet.
+- A bank aggregator is an optional adapter behind the same ingestion interface. SimpleFIN Bridge was chosen on 2026-12-03 and is built first (ADR-0006).
 - Data refreshes daily, with manual refresh and import on demand. Investment values come from imported or synced valuations, not a live market-price service.
 - The first import brings in roughly a year of history where the source has it.
 
@@ -83,7 +83,7 @@ Each issue states what done looks like as a check that a plausible wrong result 
 
 | Item | State |
 |---|---|
-| Bank aggregator | Not chosen. The cheapest known option carries a small yearly fee, which needs approval, and its coverage of investment providers has to be confirmed against the private instance's institutions first. |
+| Bank aggregator | SimpleFIN Bridge, chosen and its yearly fee approved by the maintainer on 2026-12-03 (ADR-0006). Its coverage of the private instance's institutions, investment providers in particular, is still unconfirmed and is found at the first real sync. |
 | Identity gate vendor | Not chosen. A free tier that covers a household exists; confirm before deciding. |
 | Demo capacity on the existing cluster | Settled by ADR-0005. Measured with the built image on 2026-12-01: 95 MiB idle, 167 MiB peak with 500 visitors, against a 256 Mi request and 512 Mi limit. |
 | Local and hosted model for transaction naming | Not chosen. Decided with the eval gate, on measured accuracy. |

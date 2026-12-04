@@ -1,6 +1,6 @@
 # ADR-0003: data in and readable transactions
 
-Status: decided 2026-11-30. The aggregator and the models are open.
+Status: decided 2026-11-30. The aggregator is settled, and the order in clause 1 changed, by ADR-0006. The models are open.
 
 ## Context
 
