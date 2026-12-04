@@ -43,12 +43,27 @@ export const correctionInput = z
 
 export type CorrectionInput = z.input<typeof correctionInput>;
 
-/** A suggested rule pattern: the description without reference numbers. */
+/**
+ * A suggested rule pattern: the longest run of neighbouring words without
+ * numbers, so reference numbers are left out and a "contains" rule made from
+ * it matches the description it came from. Words on either side of a number
+ * are never joined, because that text is not in the description. When no run
+ * is long enough to be a pattern, the whole description is suggested.
+ */
 export function suggestPattern(description: string): string {
-  return normalizeDescription(description)
-    .split(" ")
-    .filter((w) => w && !/\d/.test(w))
-    .join(" ");
+  const normalized = normalizeDescription(description);
+  let best = "";
+  let run: string[] = [];
+  for (const word of [...normalized.split(" "), "0"]) {
+    if (word && !/\d/.test(word)) {
+      run.push(word);
+      continue;
+    }
+    const candidate = run.join(" ");
+    if (candidate.length > best.length) best = candidate;
+    run = [];
+  }
+  return best.length >= 3 ? best : normalized;
 }
 
 export const RULE_NEEDS_NAME = "a rule needs a name";
