@@ -5,6 +5,8 @@
  *
  * Needs, all outside the repository:
  *   DATABASE_URL (or PGLITE_DIR)             the private instance's database
+ *   npm run sync -- --year                  asks for the whole year again; what is already here is skipped
+ *
  *   FINANCE_VIEW_SIMPLEFIN_ACCESS_FILE       a file holding the access URL (npm run simplefin:claim writes it)
  *   FINANCE_VIEW_SIMPLEFIN_ACCOUNTS_FILE     a JSON file saying what each account is; created on the first run
  *
@@ -28,7 +30,7 @@ async function main() {
 
   const { db, close } = await openDb();
   try {
-    const result = await syncSimplefin(db, { access, choices, fetch: fetchFn, provider: defaultNamingProvider(), today: new Date().toISOString().slice(0, 10) });
+    const result = await syncSimplefin(db, { access, choices, fetch: fetchFn, provider: defaultNamingProvider(), today: new Date().toISOString().slice(0, 10), wholeYear: process.argv.includes("--year") });
     if (result.status === "needs-account-types") {
       writeFileSync(accountsFile, `${JSON.stringify({ ...choices, ...result.missing }, null, 2)}\n`, { mode: 0o600 });
       console.log(
