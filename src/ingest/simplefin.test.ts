@@ -368,3 +368,64 @@ describe("a sync into the database", () => {
     expect(next.calls[0]!.from).toBe(addDays(TODAY, -7));
   });
 });
+
+describe("an account in the accounts file that the Bridge does not return", () => {
+  let h: DbHandle;
+  const provider = new FakeNamingProvider();
+  const run = (bridge: { fetch: Fetch }, choices: AccountChoices, today: IsoDate) => syncSimplefin(h.db, { access: ACCESS, choices, fetch: bridge.fetch, provider, today });
+  const yearAskedFor = (bridge: { calls: { from: IsoDate }[] }, today: IsoDate) => bridge.calls.some((c) => c.from === addDays(today, -365));
+  // Invented: an account that is in the file and that the Bridge has stopped returning, and one added to the file later.
+  const SAVINGS = { id: "ACT-savings", name: "Rainy Day Savings", conn: "c1", balance: "900.00", txs: [{ id: "s1", on: addDays(TODAY, -300), amount: "900.00", description: "OPENING DEPOSIT" }] };
+  const WITH_CARD: AccountChoices = CHOICES;
+  const WITH_SAVINGS: AccountChoices = { ...CHOICES, "ACT-savings": { name: "Harbor Bank (invented): Rainy Day Savings", type: "savings" } };
+
+  beforeEach(async () => {
+    h = await openTestDb();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it("check 1: is asked a year for once, and later syncs make one request", async () => {
+    const first = fakeBridge([CHECKING]);
+    await run(first, WITH_CARD, TODAY);
+    expect(yearAskedFor(first, TODAY)).toBe(true);
+    const second = fakeBridge([CHECKING]);
+    expect(await run(second, WITH_CARD, addDays(TODAY, 1))).toMatchObject({ status: "synced", requests: 1 });
+    expect(second.calls).toHaveLength(1);
+  });
+
+  it("check 2: does not stop a new account's year from being asked for", async () => {
+    await run(fakeBridge([CHECKING]), WITH_CARD, TODAY);
+    await run(fakeBridge([CHECKING]), WITH_CARD, addDays(TODAY, 1));
+    const bridge = fakeBridge([CHECKING, SAVINGS]);
+    const result = await run(bridge, WITH_SAVINGS, addDays(TODAY, 2));
+    expect(yearAskedFor(bridge, addDays(TODAY, 2))).toBe(true);
+    expect(result).toMatchObject({ status: "synced", inserted: 1, notReturned: [accountId("ACT-card")] });
+  });
+
+  it("check 3: has its year asked for when it comes back, once", async () => {
+    await run(fakeBridge([CHECKING]), WITH_CARD, TODAY);
+    await run(fakeBridge([CHECKING]), WITH_CARD, addDays(TODAY, 1));
+    const back = fakeBridge([CHECKING, CARD]);
+    const result = await run(back, WITH_CARD, addDays(TODAY, 2));
+    expect(yearAskedFor(back, addDays(TODAY, 2))).toBe(true);
+    // The card's whole history arrives, the 40-day-old purchase included.
+    expect(result).toMatchObject({ status: "synced", inserted: 2, notReturned: [] });
+    const after = fakeBridge([CHECKING, CARD]);
+    expect(await run(after, WITH_CARD, addDays(TODAY, 3))).toMatchObject({ status: "synced", requests: 1 });
+    expect(after.calls).toHaveLength(1);
+  });
+
+  it("check 4: is not remembered from a year that came back with a problem", async () => {
+    await run(fakeBridge([CHECKING], { errlist: ["Summit Card Services (invented) needs you to sign in again"] }), WITH_CARD, TODAY);
+    const next = fakeBridge([CHECKING]);
+    await run(next, WITH_CARD, addDays(TODAY, 1));
+    expect(yearAskedFor(next, addDays(TODAY, 1))).toBe(true);
+  });
+
+  it("check 5: is named in the result", async () => {
+    const result = await run(fakeBridge([CHECKING]), WITH_CARD, TODAY);
+    expect(result.status === "synced" && result.notReturned).toEqual([accountId("ACT-card")]);
+  });
+});
