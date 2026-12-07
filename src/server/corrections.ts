@@ -47,26 +47,85 @@ export const correctionInput = z
 export type CorrectionInput = z.input<typeof correctionInput>;
 
 /**
- * A suggested rule pattern: the longest run of neighbouring words without
- * numbers, so reference numbers are left out and a "contains" rule made from
- * it matches the description it came from. Words on either side of a number
- * are never joined, because that text is not in the description. When no run
- * is long enough to be a pattern, the whole description is suggested.
+ * Words banks put around the payee that say what kind of transaction it is,
+ * not who it is to or from. A suggestion made only of these would name every
+ * card purchase or every deposit, so a suggestion has to hold some other word.
+ */
+export const BOILERPLATE_WORDS: ReadonlySet<string> = new Set([
+  "ACH", "ATM", "AUTHORIZED", "CARD", "CHECKCARD", "CO", "CREDIT", "DBT", "DEBIT", "DEPOSIT", "ELECTRONIC", "EXTERNAL", "MOBILE", "ON", "ONLINE", "ORIG",
+  "PAYMENT", "PMT", "POS", "PREAUTHORIZED", "PURCHASE", "RECURRING", "REF", "SQ", "TRANSFER", "TST", "TXN", "VISA", "WITHDRAWAL", "XFER",
+]);
+
+/**
+ * Labelled fields of an ACH line whose value is not the payee: the
+ * transaction type, reference numbers, dates, and the account holder's own
+ * name. "NAME:" after "CO" ("CO NAME:", "ORIG CO NAME:") is the payee, and so
+ * is "CO:".
+ */
+const NOT_PAYEE_FIELDS: ReadonlySet<string> = new Set(["TYPE", "ID", "NAME", "DES", "DESC", "DESCR", "DATE", "SEC", "TRACE", "EED", "TRN", "INDN", "REF"]);
+
+/** One bank's statement file cuts a description at this many characters, where an aggregator gives it whole. */
+export const SHORTENED_DESCRIPTION_LENGTH = 64;
+
+type Word = { text: string; start: number; end: number };
+
+/**
+ * A suggested rule pattern: the earliest run of neighbouring words without
+ * numbers that holds a word other than the bank's boilerplate, so it names the
+ * payee, leaves reference numbers out, and is still in the description when
+ * another source shortens it. Words on either side of a number or a field
+ * label are never joined, and the pattern is cut from the normalised
+ * description itself, so a "contains" rule made from it matches the
+ * description it came from. Where a run crosses the first
+ * {@link SHORTENED_DESCRIPTION_LENGTH} characters, the words past that point
+ * are left out if at least two words other than boilerplate remain before
+ * it; one word alone is too likely to be half of a name cut in two. Values of ACH fields
+ * that are not the payee are used only when nothing else is left. When
+ * nothing fits, the whole description is suggested.
  */
 export function suggestPattern(description: string): string {
   const normalized = normalizeDescription(description);
-  let best = "";
-  let run: string[] = [];
-  for (const word of [...normalized.split(" "), "0"]) {
-    if (word && !/\d/.test(word)) {
-      run.push(word);
-      continue;
-    }
-    const candidate = run.join(" ");
-    if (candidate.length > best.length) best = candidate;
+  // What a source that cuts the description short still holds of it; normalising a prefix gives a prefix.
+  const limit = normalizeDescription(description.slice(0, SHORTENED_DESCRIPTION_LENGTH)).length;
+
+  const runs: { words: Word[]; notPayee: boolean }[] = [];
+  let run: Word[] = [];
+  let notPayee = false;
+  let previous = "";
+  const endRun = () => {
+    if (run.length) runs.push({ words: run, notPayee });
     run = [];
+  };
+  for (const m of normalized.matchAll(/\S+/g)) {
+    let text = m[0];
+    let start = m.index;
+    // A field label, with or without its value after it: "CO:", "NAME:INVENTED". "TRACE#:" is "TRACE :" once normalised.
+    const label = /^([A-Z]*):/.exec(text);
+    if (label) {
+      endRun();
+      const field = label[1] || previous;
+      notPayee = NOT_PAYEE_FIELDS.has(field) && !(field === "NAME" && previous === "CO");
+      text = text.slice(label[0].length);
+      start += label[0].length;
+    }
+    previous = m[0];
+    if (!text) continue;
+    if (/\d/.test(text)) endRun();
+    else run.push({ text, start, end: start + text.length });
   }
-  return best.length >= 3 ? best : normalized;
+  endRun();
+
+  const naming = (words: Word[]) => words.filter((w) => !BOILERPLATE_WORDS.has(w.text)).length;
+  const piece = (words: Word[]) => normalized.slice(words[0]!.start, words.at(-1)!.end);
+  for (const allowNotPayee of [false, true]) {
+    for (const r of runs) {
+      if ((r.notPayee && !allowNotPayee) || naming(r.words) === 0) continue;
+      const within = r.words.filter((w) => w.end <= limit);
+      const words = naming(within) >= 2 ? within : r.words;
+      if (piece(words).length >= 3) return piece(words);
+    }
+  }
+  return normalized;
 }
 
 export const RULE_NEEDS_NAME = "a rule needs a name";
