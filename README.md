@@ -44,6 +44,7 @@ The fix is a check, not a sentence. Two pull requests each passed alone and brok
 | [docs/working-method.md](docs/working-method.md) | How sessions run: auto mode, deny rules, sandboxing, verification points, hooks, review by risk, one coordinating session |
 | [docs/AI-GOVERNANCE.md](docs/AI-GOVERNANCE.md) | Who may do what, provenance, merge tiers, the review agent, the eval gate, the ops loop, and the state of each enforcement mechanism |
 | [docs/adr/](docs/adr/README.md) | Architecture decisions |
+| [docs/private-instance.md](docs/private-instance.md) | Setting up and looking after a private instance: where things live, first connection, syncing, updating, rebuilding history from statement files, backups |
 | [CLAUDE.md](CLAUDE.md) | The context pack: only what an agent cannot learn from the code |
 | [.claude/settings.json](.claude/settings.json) | The committed deny rules and sandbox configuration |
 
@@ -73,6 +74,8 @@ With `FV_DEMO=true` the app serves the synthetic household to the public: each v
 ## Data
 
 This repository contains synthetic data only. Real household data and private-instance configuration never live here.
+
+How a private instance is set up, synced, rebuilt and backed up, with its data kept outside any checkout, is in [docs/private-instance.md](docs/private-instance.md).
 
 ## Licence
 
