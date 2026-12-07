@@ -78,6 +78,13 @@ export interface FilePlan {
   accountId: string | null;
   /** How many of the file's transactions are also in that account's synced history. */
   shared: number;
+  /**
+   * The account the file would be placed on if every amount in it had the opposite sign, when as
+   * written it shares fewer than half as many with that account: a bank that writes money in and out
+   * the other way round to the sync. Such a file is not placed, and cannot be mapped onto that
+   * account, because whether its signs may be turned is not decided (ADR-0003). Null otherwise.
+   */
+  reversed: { accountId: string; shared: number } | null;
 }
 
 export interface AccountPlan {
@@ -118,12 +125,23 @@ export async function planRebuild(db: Db, files: readonly StatementFile[], overr
   const [marker] = await db.select().from(householdMeta).where(eq(householdMeta.key, SYNCED_THROUGH));
   const settled = marker ? addDays(marker.value, -SETTLE_DAYS) : null;
 
+  const score = (records: readonly Dated[]) => accountIds.map((id) => ({ id, shared: pairUp(records, rowsBy.get(id)!).size })).sort((a, b) => b.shared - a.shared);
+  const placed = ([best, next]: { id: string; shared: number }[]) => (best && best.shared >= MIN_SHARED && best.shared >= CLEAR_LEAD * (next?.shared ?? 0) ? best : null);
+
   const filePlans: FilePlan[] = files.map((f) => {
     const dates = f.statement.transactions.map((t) => t.postedOn).sort();
-    const scores = accountIds.map((id) => ({ id, shared: pairUp(f.statement.transactions, rowsBy.get(id)!).size })).sort((a, b) => b.shared - a.shared);
-    const [best, next] = scores;
+    const scores = score(f.statement.transactions);
+    const turned = placed(score(f.statement.transactions.map((t) => ({ postedOn: t.postedOn, amountCents: -t.amountCents }))));
+    const reversed = turned && 2 * scores.find((s) => s.id === turned.id)!.shared < turned.shared ? { accountId: turned.id, shared: turned.shared } : null;
+    if (reversed && overrides[f.name] === reversed.accountId) {
+      throw new StatementsError(
+        `${f.name} was given ${reversed.accountId}, but it matches that account only with every amount's sign turned: the bank writes money in and out the other way round to the sync. ` +
+          "Placed as it is, every purchase would read as money in and every payment as money out. Whether such a file may be imported with its signs turned is not decided, so it is not placed.",
+      );
+    }
     let accountId = overrides[f.name] ?? null;
-    if (!accountId && best && best.shared >= MIN_SHARED && best.shared >= CLEAR_LEAD * (next?.shared ?? 0)) accountId = best.id;
+    const best = placed(scores);
+    if (!accountId && !reversed && best) accountId = best.id;
     return {
       name: f.name,
       transactions: f.statement.transactions.length,
@@ -132,6 +150,7 @@ export async function planRebuild(db: Db, files: readonly StatementFile[], overr
       ending: f.statement.accountNumber?.slice(-4) ?? null,
       accountId,
       shared: scores.find((s) => s.id === accountId)?.shared ?? 0,
+      reversed,
     };
   });
 

@@ -183,6 +183,76 @@ describe("rebuilding history from statement files", () => {
     expect(await stored(fresh, CARD)).toEqual(["2026-05-20 -230543 ofx:c0", "2026-06-21 -142 ofx:c1", "2026-06-24 -8000 s-card-2"]);
   });
 
+  describe("a file whose amounts have the opposite sign to the sync's", () => {
+    // Some banks write a card's purchases as money in and its payments as money out.
+    beforeEach(async () => {
+      await ingest(old.db, { transactions: [synced(CARD, "s-card-3", "2026-06-25", -23_10), synced(CARD, "s-card-pay", "2026-06-26", 500_00)] }, provider);
+    });
+    const REVERSED_CARD: StatementFile = {
+      name: "card-reversed.qfx",
+      statement: statement(
+        [
+          ["r1", "2026-06-21", 1_42],
+          ["r2", "2026-06-24", 80_00],
+          ["r3", "2026-06-25", 23_10],
+          ["r-pay", "2026-06-26", -500_00],
+        ],
+        "4000-0000-0000-0042",
+      ),
+    };
+
+    it("1. is not placed, and the plan names the account it matches reversed", async () => {
+      const plan = await planRebuild(old.db, [CHECKING_FILE, REVERSED_CARD]);
+      expect(plan.files[1]).toMatchObject({ name: "card-reversed.qfx", accountId: null, shared: 0, reversed: { accountId: CARD, shared: 4 } });
+      expect(plan.files[0]).toMatchObject({ accountId: CHECKING, reversed: null });
+      expect(plan.accounts.map((a) => a.accountId)).toEqual([CHECKING]);
+      await expect(rebuild(old.db, fresh.db, plan, provider)).rejects.toThrow("A file has no account yet");
+    });
+
+    it("2. cannot be forced onto that account with --map; a file that is not reversed still can", async () => {
+      await expect(planRebuild(old.db, [REVERSED_CARD], { "card-reversed.qfx": CARD })).rejects.toThrow("matches that account only with every amount's sign turned");
+      const cardFile: StatementFile = { name: "card.qfx", statement: statement([["c1", "2026-06-21", -1_42], ["c2", "2026-06-24", -80_00], ["c0", "2026-04-01", -15_00]]) };
+      const told = await planRebuild(old.db, [cardFile], { "card.qfx": CARD });
+      expect(told.files[0]).toMatchObject({ accountId: CARD, shared: 2, reversed: null });
+    });
+
+    it("3. is not what a correct file with charges and their refunds is called", async () => {
+      await ingest(
+        old.db,
+        {
+          transactions: [
+            synced(CHECKING, "s-charge-1", "2026-06-23", -25_00),
+            synced(CHECKING, "s-refund-1", "2026-06-24", 25_00),
+            synced(CHECKING, "s-charge-2", "2026-06-10", -61_99),
+            synced(CHECKING, "s-refund-2", "2026-06-11", 61_99),
+            synced(CHECKING, "s-charge-3", "2026-06-14", -9_99),
+            synced(CHECKING, "s-refund-3", "2026-06-15", 9_99),
+          ],
+        },
+        provider,
+      );
+      const ordinary = [["f-a", "2026-06-21", -1_42], ["f-b", "2026-06-22", -1_42], ["f-c", "2026-06-25", -44_27]] as [string, string, number][];
+      // A charge and its refund the next day: as written two shared, turned round two more.
+      const one: StatementFile = { name: "one-refund.ofx", statement: statement([...ordinary, ["f-charge-1", "2026-06-23", -25_00], ["f-refund-1", "2026-06-24", 25_00]]) };
+      // Three such pairs: turned round, enough to place the file on its own; as written, far more.
+      const three: StatementFile = {
+        name: "three-refunds.ofx",
+        statement: statement([...ordinary, ["f-charge-1", "2026-06-23", -25_00], ["f-refund-1", "2026-06-24", 25_00], ["f-charge-2", "2026-06-10", -61_99], ["f-refund-2", "2026-06-11", 61_99], ["f-charge-3", "2026-06-14", -9_99], ["f-refund-3", "2026-06-15", 9_99]]),
+      };
+      const plan = await planRebuild(old.db, [one, three]);
+      expect(plan.files.map((f) => [f.name, f.accountId, f.shared, f.reversed])).toEqual([
+        ["one-refund.ofx", CHECKING, 5, null],
+        ["three-refunds.ofx", CHECKING, 9, null],
+      ]);
+    });
+
+    it("4. is not what a file that matches nothing either way is called", async () => {
+      const stray: StatementFile = { name: "stray.ofx", statement: statement([["x1", "2026-03-01", -1_00], ["x2", "2026-03-02", 3_00]]) };
+      const plan = await planRebuild(old.db, [stray]);
+      expect(plan.files[0]).toMatchObject({ accountId: null, shared: 0, reversed: null });
+    });
+  });
+
   it("refuses a database that is not empty, and the synthetic household", async () => {
     const plan = await planRebuild(old.db, [CHECKING_FILE]);
     await fresh.db.insert(householdMeta).values({ key: "anything", value: "x" });
