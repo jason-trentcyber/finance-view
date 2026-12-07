@@ -101,6 +101,8 @@ export interface SyntheticHousehold {
     annualCharge: { description: string; dates: IsoDate[]; amountCents: number };
     staleAccountId: string;
     unmatchedDescriptions: string[];
+    /** Descriptions the built-in merchant list names as a guess, with the name and category it gives. */
+    guessed: { description: string; readableName: string; categoryId: string }[];
   };
 }
 
@@ -185,6 +187,17 @@ const UNMATCHED: { accountId: string; postedOn: IsoDate; amountCents: number; de
   { accountId: "checking", postedOn: "2026-08-21", amountCents: 25000, description: "MOBILE DEPOSIT REF 55102" },
   { accountId: "card-everyday", postedOn: "2026-11-14", amountCents: -1800, description: "SQ *MRKT STALL 7" },
   { accountId: "card-travel", postedOn: "2026-07-19", amountCents: -350, description: "INTL TXN FEE 0042" },
+];
+
+/**
+ * Purchases at well-known merchants no seed rule names. The built-in merchant
+ * list (src/naming/merchants.ts) names each as a guess, so the demo shows guesses.
+ */
+const GUESSABLE: { accountId: string; postedOn: IsoDate; amountCents: number; description: string; readableName: string; categoryId: string }[] = [
+  { accountId: "card-everyday", postedOn: "2026-10-24", amountCents: -1648, description: "TST* SHAKE SHACK 1123 BROOKLYN NY", readableName: "Shake Shack", categoryId: "dining" },
+  { accountId: "card-everyday", postedOn: "2026-11-02", amountCents: -5217, description: "SHELL OIL 57444812210 SPRINGFIELD IL", readableName: "Shell", categoryId: "transport" },
+  { accountId: "card-travel", postedOn: "2026-08-12", amountCents: -3499, description: "Withdrawal Debit Card TARGET T-1834 AUSTIN TX", readableName: "Target", categoryId: "shopping" },
+  { accountId: "checking", postedOn: "2026-11-09", amountCents: -1999, description: "POS #000000000001 NETFLIX.COM LOS GATOS CA", readableName: "Netflix", categoryId: "subscriptions" },
 ];
 
 export function generateHousehold(seed: number = DEFAULT_SEED): SyntheticHousehold {
@@ -277,6 +290,7 @@ export function generateHousehold(seed: number = DEFAULT_SEED): SyntheticHouseho
   add("card-travel", "2026-05-09", 41800, "SKYLARK AIR REFUND TKT 0190");
 
   for (const u of UNMATCHED) add(u.accountId, u.postedOn, u.amountCents, u.description);
+  for (const g of GUESSABLE) add(g.accountId, g.postedOn, g.amountCents, g.description);
 
   // ---- Card statements and the payments that settle them ----------------------
   // Each card's statement closes on the 25th. The full statement balance is
@@ -472,6 +486,7 @@ export function generateHousehold(seed: number = DEFAULT_SEED): SyntheticHouseho
       annualCharge: { description: "CLOUDVAULT ANNUAL PLAN", dates: CLOUDVAULT_DATES, amountCents: CLOUDVAULT },
       staleAccountId: "card-travel",
       unmatchedDescriptions: UNMATCHED.map((u) => u.description),
+      guessed: GUESSABLE.map(({ description, readableName, categoryId }) => ({ description, readableName, categoryId })),
     },
   };
 }

@@ -4,6 +4,7 @@ import { UndoButton } from "@/components/transactions/correct-dialog";
 import { TransactionList } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isGuess } from "@/domain/naming-status";
 import { matchesSearch } from "@/domain/search";
 import { getHousehold } from "@/server/household";
 
@@ -14,17 +15,20 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = one(sp.q).trim().slice(0, 100);
   const account = one(sp.account);
+  // "guesses": only transactions the built-in merchant list named, so a person can scan them.
+  const show = one(sp.show) === "guesses" ? "guesses" : "";
   const page = Math.max(1, Number.parseInt(one(sp.page), 10) || 1);
 
   const household = await getHousehold();
   const [ledger, recent] = await Promise.all([household.ledger(), household.corrections(10)]);
   const matching = ledger.transactions
     .filter((t) => !account || t.accountId === account)
+    .filter((t) => !show || isGuess(t))
     .filter((t) => matchesSearch(t, q))
     .reverse();
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
   const shown = matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const href = (p: number) => `/transactions?${new URLSearchParams({ ...(q && { q }), ...(account && { account }), page: String(p) })}`;
+  const href = (p: number) => `/transactions?${new URLSearchParams({ ...(q && { q }), ...(account && { account }), ...(show && { show }), page: String(p) })}`;
 
   return (
     <>
@@ -41,12 +45,18 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
               </option>
             ))}
         </select>
+        <select name="show" defaultValue={show} aria-label="Which transactions" className="h-9 min-w-0 rounded-md border border-input bg-transparent px-2 text-sm">
+          <option value="">All transactions</option>
+          <option value="guesses">Guesses only</option>
+        </select>
         <Button type="submit" variant="secondary">
           Search
         </Button>
       </form>
       <p className="mb-2 text-sm text-muted-foreground">
-        {matching.length} transactions{q ? ` matching “${q}”` : ""}. Names and categories can be corrected; the bank&apos;s description, amount and date cannot.
+        {matching.length} {show ? "guessed " : ""}transactions{q ? ` matching “${q}”` : ""}.{" "}
+        {show ? "Each was named from the built-in list of well-known merchants and nobody has checked it. " : ""}Names and categories can be corrected; the bank&apos;s description,
+        amount and date cannot.
       </p>
       <TransactionList transactions={shown} accounts={ledger.accounts} all={ledger.transactions} />
       <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">

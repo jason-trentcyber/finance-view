@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asc } from "drizzle-orm";
 import { openTestDb, type DbHandle } from "@/db/client";
 import { annotations, bankTransactions, corrections, rules } from "@/db/schema";
-import { FakeNamingProvider } from "@/naming/provider";
+import { FakeNamingProvider, MerchantListProvider } from "@/naming/provider";
 import { correctTransaction, listCorrections, undoCorrection, type CorrectionInput } from "@/server/corrections";
 import { loadLedger } from "@/server/ledger";
 import { getRecurring, setRecurringDecision } from "@/server/recurring";
@@ -189,6 +189,33 @@ describe("a visitor's view follows the database version exactly", () => {
       "ok",
     ]);
     expect(visitorCorrections(visitor, 50).filter((c) => c.summary.startsWith("Not a transfer") || c.summary.startsWith("Linked as")).map((c) => c.id)).toEqual([10, 9, 8, 7, 6, 5]);
+  });
+
+  // Issue #59: the demo guesses the same way, and a guess is edited and undone the same way for a visitor.
+  it("guesses from the merchant list read, change and undo the same for a visitor as in the database", async () => {
+    const visitor = newVisitorState("guesses", 0);
+    const provider = new MerchantListProvider();
+    const guessed = base.ledger.transactions.filter((t) => t.status === "provider");
+    expect(guessed.map((t) => t.readableName).sort()).toEqual(["Netflix", "Shake Shack", "Shell", "Target"]);
+    const shack = idOf("TST* SHAKE SHACK 1123 BROOKLYN NY");
+    const shell = idOf("SHELL OIL 57444812210 SPRINGFIELD IL");
+    const steps: CorrectionInput[] = [
+      { transactionId: shack, readableName: "Birthday dinner", categoryId: "entertainment" },
+      { transactionId: shell, readableName: "Shell station", categoryId: "transport", rule: { pattern: "SHELL OIL", match: "contains" } },
+    ];
+    const ids: [number, number][] = [];
+    for (const input of steps) {
+      ids.push([(await correctTransaction(h.db, input)).correctionId, correctForVisitor(base, visitor, input).correctionId]);
+      expect(view(visitorLedger(base, visitor).transactions)).toEqual(view((await loadLedger(h.db)).transactions));
+    }
+    expect(visitorLedger(base, visitor).transactions.find((t) => t.id === shell)).toMatchObject({ readableName: "Shell station", status: "manual" });
+    for (const [fromDb, fromVisitor] of ids.reverse()) {
+      await undoCorrection(h.db, fromDb, provider);
+      await undoForVisitor(base, visitor, fromVisitor, provider);
+      expect(view(visitorLedger(base, visitor).transactions)).toEqual(view((await loadLedger(h.db)).transactions));
+    }
+    expect(view(visitorLedger(base, visitor).transactions.filter((t) => t.status === "provider"))).toEqual(view(guessed));
+    expect(visitor.annotations.size).toBe(0);
   });
 
   it("a category without a name reads the same for a visitor as in the database, and a rule without a name is refused by both", async () => {

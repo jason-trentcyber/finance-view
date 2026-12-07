@@ -1,4 +1,5 @@
 import type { CategoryId } from "@/domain/categories";
+import { findMerchant } from "./merchants";
 
 /**
  * The provider interface from ADR-0003. Rules run first; a provider handles
@@ -21,9 +22,9 @@ export interface NamingProvider {
 }
 
 /**
- * Milestone 1's only provider. It calls no model and makes no network request.
- * By default it is never sure, so anything the rules miss stays unnamed and
- * goes to the review queue. Tests can give it fixed answers.
+ * A provider for tests. It calls no model and makes no network request. By
+ * default it is never sure, so anything the rules miss stays unnamed and goes
+ * to the review queue. Tests can give it fixed answers.
  */
 export class FakeNamingProvider implements NamingProvider {
   readonly id = "fake";
@@ -37,6 +38,23 @@ export class FakeNamingProvider implements NamingProvider {
   }
 }
 
+/**
+ * The built-in list of well-known merchants (src/naming/merchants.ts). It is
+ * sure only when a description plainly names one, and its answer is stored as
+ * a guess (status "provider") that a person can see and change. It is a fixed
+ * list: no model, no network request, the same answer every time.
+ */
+export class MerchantListProvider implements NamingProvider {
+  readonly id = "merchant-list";
+
+  async suggest(inputs: readonly NamingInput[]): Promise<NamingSuggestion[]> {
+    return inputs.map(({ description }) => {
+      const merchant = findMerchant(description);
+      return merchant ? { confident: true, readableName: merchant.name, categoryId: merchant.categoryId } : { confident: false };
+    });
+  }
+}
+
 export function defaultNamingProvider(): NamingProvider {
-  return new FakeNamingProvider();
+  return new MerchantListProvider();
 }

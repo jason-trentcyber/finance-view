@@ -4,6 +4,7 @@ import { seedSynthetic } from "@/synthetic/seed";
 import type { SyntheticHousehold } from "@/synthetic/household";
 import { loadLedger, type Ledger } from "@/server/ledger";
 import { computeCashflow } from "./cashflow";
+import { getCategory } from "./categories";
 import { monthEnd, monthsBetween } from "./dates";
 import type { LedgerAccount, LedgerBalance, LedgerTransaction } from "./ledger";
 import { computeNetWorth } from "./networth";
@@ -84,7 +85,8 @@ describe("check 1: card payments counted twice", () => {
         .reduce((s, t) => s - t.amountCents, 0);
       const bankSpend = ledger.transactions
         .filter((t) => t.postedOn.startsWith(m.month) && (byType.get(t.accountId) === "checking" || byType.get(t.accountId) === "savings"))
-        .filter((t) => t.amountCents < 0 && ["utilities", "insurance", null].includes(t.categoryId) && !t.transferKind)
+        // Unnamed money out counts as uncategorized spending; a guess counts under the category it guessed.
+        .filter((t) => t.amountCents < 0 && (t.categoryId === null || getCategory(t.categoryId)?.kind === "spending") && !t.transferKind)
         .reduce((s, t) => s - t.amountCents, 0);
       const cardPayments = ledger.transactions
         .filter((t) => t.postedOn.startsWith(m.month) && byType.get(t.accountId) === "checking" && t.categoryId === "card-payment")
