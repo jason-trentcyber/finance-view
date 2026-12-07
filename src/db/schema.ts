@@ -33,6 +33,11 @@ export const accounts = pgTable(
     /** Last successful update from the institution, or the last manual entry. */
     lastUpdatedAt: timestamp("last_updated_at", { withTimezone: true }).notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
+    /**
+     * Set when the account's history came from the bank's own statement files. Transactions dated on or
+     * before this day are the files' to supply; a sync leaves those days alone, so nothing is counted twice.
+     */
+    historyThrough: date("history_through", { mode: "string" }),
   },
   (t) => [check("accounts_class_ck", sql`${t.class} in ('asset','liability')`)],
 );

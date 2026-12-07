@@ -29,6 +29,13 @@
       "when": 1796408482749,
       "tag": "0003_rule_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796655214404,
+      "tag": "0004_account_history_through",
+      "breakpoints": true
     }
   ]
 }

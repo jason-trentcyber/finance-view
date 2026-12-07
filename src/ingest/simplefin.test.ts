@@ -345,6 +345,18 @@ describe("a sync into the database", () => {
     expect(await run(fakeBridge([CHECKING, CARD]), CHOICES, addDays(TODAY, 2))).toMatchObject({ requests: 1, inserted: 0 });
   });
 
+  it("leaves the days a statement file supplied alone, and brings everything after them", async () => {
+    await run(fakeBridge([{ ...CHECKING, txs: [] }, CARD]));
+    // The checking account's history through three days ago came from the bank's file.
+    await h.db.update(accounts).set({ historyThrough: addDays(TODAY, -3) }).where(eq(accounts.id, accountId("ACT-checking")));
+    const result = await syncSimplefin(h.db, { access: ACCESS, choices: CHOICES, fetch: fakeBridge([CHECKING, CARD]).fetch, provider, today: TODAY, wholeYear: true });
+    expect(result).toMatchObject({ status: "synced", inserted: 1 });
+    // Only the checking transaction dated after that day arrives; the card, which has no such day, is whole.
+    expect((await rows()).map((r) => `${r.accountId} ${r.externalId}`)).toEqual([`${accountId("ACT-card")} t1`, `${accountId("ACT-card")} t2`, `${accountId("ACT-checking")} t4`]);
+    // The day survives the sync that follows.
+    expect((await h.db.select().from(accounts).where(eq(accounts.id, accountId("ACT-checking"))))[0]!.historyThrough).toBe(addDays(TODAY, -3));
+  });
+
   it("refuses an answer with no accounts once accounts are here, and asks for the same days next time", async () => {
     await run(fakeBridge([CHECKING, CARD]));
     const before = await rows();
