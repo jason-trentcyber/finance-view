@@ -1,18 +1,12 @@
-import { eq, min, notLike, and } from "drizzle-orm";
-import type { Db } from "@/db/client";
-import { isMarkedSynthetic } from "@/db/safety";
-import { accounts, bankTransactions } from "@/db/schema";
 import type { IsoDate } from "@/domain/dates";
-import type { NamingProvider } from "@/naming/provider";
-import { ingest, type IngestResult } from "./ingest";
 import { parseCents, SimplefinError } from "./simplefin";
 
 /**
  * Reading a statement file a person downloaded from their bank, in OFX (also
  * sold as QFX and QBO; the three differ by a tag this does not read). File
- * import is the first source in ADR-0003. Its use here is history: a bank
+ * import is the first source in ADR-0003. Its use is history: a bank
  * aggregator only holds what it has seen since the account was connected, and
- * a statement file reaches further back.
+ * a statement file reaches further back (see statements.ts).
  *
  * Nothing here contacts anything. The file is read, and the bank's text,
  * amount and date go in as they are written.
@@ -95,64 +89,4 @@ export function parseOfx(text: string): OfxStatement {
 /** The id a statement-file transaction is stored under. It cannot collide with an aggregator's id for the same account. */
 export function ofxExternalId(fitId: string): string {
   return `ofx:${fitId}`;
-}
-
-export interface OfxImportResult extends IngestResult {
-  inFile: number;
-  /** In the file but on or after the first day the account's synced history covers, so left to the sync. */
-  leftToSync: number;
-  /** The first day the account's synced history covers, or null when it has none. */
-  syncedFrom: IsoDate | null;
-  /** The dates of what was offered for import, or null when nothing was. */
-  from: IsoDate | null;
-  to: IsoDate | null;
-}
-
-/**
- * Imports a statement file's history into one account that is already here.
- *
- * Only transactions dated before the account's first synced transaction go in.
- * The same payment has one id in the bank's file and another at the
- * aggregator, so on days both cover there is no way to tell that two records
- * are one; importing them would count the money twice. The cost is that a
- * transaction on the first synced day itself that the aggregator missed is
- * not picked up from the file.
- *
- * Importing the same file again, or an overlapping one, changes nothing.
- */
-export async function importOfx(db: Db, options: { statement: OfxStatement; accountId: string; provider: NamingProvider }): Promise<OfxImportResult> {
-  if (await isMarkedSynthetic(db)) throw new OfxError("This database holds the synthetic household. Real statements are not imported into it.");
-  const [account] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, options.accountId));
-  if (!account) throw new OfxError("No account here has that id.");
-
-  const [earliest] = await db
-    .select({ first: min(bankTransactions.postedOn) })
-    .from(bankTransactions)
-    .where(and(eq(bankTransactions.accountId, account.id), notLike(bankTransactions.externalId, "ofx:%")));
-  const syncedFrom = earliest?.first ?? null;
-
-  const wanted = options.statement.transactions.filter((t) => syncedFrom === null || t.postedOn < syncedFrom);
-  const dates = wanted.map((t) => t.postedOn).sort();
-  const result = await ingest(
-    db,
-    {
-      transactions: wanted.map((t) => ({
-        accountId: account.id,
-        externalId: ofxExternalId(t.fitId),
-        postedOn: t.postedOn,
-        amountCents: t.amountCents,
-        description: t.description,
-        balanceCents: null,
-      })),
-    },
-    options.provider,
-  );
-  return {
-    ...result,
-    inFile: options.statement.transactions.length,
-    leftToSync: options.statement.transactions.length - wanted.length,
-    syncedFrom,
-    from: dates[0] ?? null,
-    to: dates.at(-1) ?? null,
-  };
 }

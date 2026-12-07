@@ -18,7 +18,7 @@
     "db:reset": "tsx scripts/setup-db.ts --reset",
     "sync": "tsx scripts/simplefin-sync.ts",
     "simplefin:claim": "tsx scripts/simplefin-claim.ts",
-    "import:ofx": "tsx scripts/ofx-import.ts"
+    "import:statements": "tsx scripts/statements-import.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

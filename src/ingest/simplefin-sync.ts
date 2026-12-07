@@ -26,7 +26,7 @@ import {
  */
 export type AccountChoices = Record<string, { name: string; type: SimplefinAccountType | "skip" }>;
 
-const SYNCED_THROUGH = "simplefin_synced_through";
+export const SYNCED_THROUGH = "simplefin_synced_through";
 /** Set while a year-long sync has not yet come back clean, so the year is asked for again until one does. */
 const YEAR_OWED = "simplefin_year_owed";
 /** An account whose first transaction is later than this many days after the start asked for is reported as short. */
@@ -133,6 +133,12 @@ export async function syncSimplefin(
 
   const included = data.accounts.filter((a) => options.choices[a.id]!.type !== "skip");
   const batch = await new SimplefinSource(data.accounts, options.choices).read();
+  // Where an account's history came from the bank's statement files, those days are the files' to supply.
+  const through = new Map((await db.select({ id: accounts.id, through: accounts.historyThrough }).from(accounts)).map((a) => [a.id, a.through]));
+  batch.transactions = batch.transactions.filter((t) => {
+    const day = through.get(t.accountId);
+    return !day || t.postedOn > day;
+  });
 
   if (included.length) {
     await db
