@@ -45,6 +45,7 @@ async function main() {
         `${result.inserted} new transaction(s), ${result.skipped} already here, ${result.transfersLinked} transfer(s) linked, ` +
         `${result.named} named by rules, ${result.needsReview} waiting for review, ${result.skippedAccounts} account(s) skipped`,
     );
+    if (result.notReturned.length) console.log(`${result.notReturned.length} account(s) in the accounts file were not returned by SimpleFIN: closed, or disconnected at the Bridge.`);
     if (result.shortHistory.length) console.log(`${result.shortHistory.length} account(s) came back with less than a year of history.`);
     if (result.errors.length) {
       console.log(`SimpleFIN reported ${result.errors.length} problem(s); the next sync will ask for the same days again:`);

@@ -7,7 +7,7 @@ import { seedSynthetic } from "@/synthetic/seed";
 import { ingest } from "./ingest";
 import type { OfxStatement } from "./ofx";
 import { SYNCED_THROUGH } from "./simplefin-sync";
-import { pairUp, planRebuild, rebuild, type StatementFile } from "./statements";
+import { pairUp, planRebuild, readStatementFiles, rebuild, type StatementFile } from "./statements";
 
 // Everything here is invented: the institutions, the accounts and every transaction.
 const d = (postedOn: string, amountCents: number) => ({ postedOn, amountCents });
@@ -23,6 +23,35 @@ describe("recognising the same payment in a file and in synced history", () => {
   it("never pairs one synced record with two file records", () => {
     const pairs = pairUp([d("2026-06-03", -142), d("2026-06-04", -142), d("2026-06-05", -142)], [d("2026-06-04", -142)]);
     expect([...pairs]).toEqual([[1, 0]]);
+  });
+});
+
+describe("reading a statements folder", () => {
+  const ofx = (charset: string, fitId: string) =>
+    Buffer.from(
+      `OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nENCODING:USASCII\nCHARSET:${charset}\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><ACCTID>000111-S0009\n` +
+        `<BANKTRANLIST><STMTTRN><DTPOSTED>20260503<TRNAMT>-4.50<FITID>${fitId}<NAME>INVENTED CAFE</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n`,
+      "ascii",
+    );
+
+  it("refuses a file declaring an encoding it does not know, by name, and reads the rest of the folder as before", () => {
+    const folder = [
+      { name: "a-checking.ofx", bytes: ofx("1252", "a1") },
+      { name: "b-shift-jis.QFX", bytes: ofx("932", "b1") },
+      { name: "c-card.qbo", bytes: ofx("NONE", "c1") },
+    ];
+    const { files, unread } = readStatementFiles(folder);
+    expect(unread).toEqual(['b-shift-jis.QFX: The file declares the character set "932", which this does not read.']);
+    expect(files.map((f) => [f.name, f.statement.transactions.map((t) => t.fitId)])).toEqual([
+      ["a-checking.ofx", ["a1"]],
+      ["c-card.qbo", ["c1"]],
+    ]);
+    // The others read exactly as they do with the refused file out of the folder.
+    expect(files).toEqual(readStatementFiles([folder[0]!, folder[2]!]).files);
+  });
+
+  it("reports a file that is not OFX, QFX or QBO without reading it", () => {
+    expect(readStatementFiles([{ name: "export.csv", bytes: Buffer.from("date,amount\n") }]).unread).toEqual(["export.csv: not an OFX, QFX or QBO file"]);
   });
 });
 

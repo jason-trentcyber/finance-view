@@ -5,7 +5,7 @@ import { accounts, balances, bankTransactions, dashboardSettings, holdings, hous
 import { addDays, type IsoDate } from "@/domain/dates";
 import type { NamingProvider } from "@/naming/provider";
 import { ingest, type IngestionBatch, type IngestResult } from "./ingest";
-import { ofxExternalId, type OfxStatement, type OfxTransaction } from "./ofx";
+import { decodeOfx, OfxError, ofxExternalId, parseOfx, type OfxStatement, type OfxTransaction } from "./ofx";
 import { SYNCED_THROUGH } from "./simplefin-sync";
 
 /**
@@ -65,6 +65,32 @@ export function pairUp(file: readonly Dated[], synced: readonly Dated[]): Map<nu
 export interface StatementFile {
   name: string;
   statement: OfxStatement;
+}
+
+const READABLE = new Set([".ofx", ".qfx", ".qbo"]);
+
+/**
+ * Reads each file in a statements folder from its bytes, in the encoding it
+ * declares (decodeOfx). A file that cannot be read is reported by name and
+ * leaves the others as they are.
+ */
+export function readStatementFiles(entries: readonly { name: string; bytes: Uint8Array }[]): { files: StatementFile[]; unread: string[] } {
+  const files: StatementFile[] = [];
+  const unread: string[] = [];
+  for (const { name, bytes } of entries) {
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0 || !READABLE.has(name.slice(dot).toLowerCase())) {
+      unread.push(`${name}: not an OFX, QFX or QBO file`);
+      continue;
+    }
+    try {
+      files.push({ name, statement: parseOfx(decodeOfx(bytes)) });
+    } catch (error) {
+      if (!(error instanceof OfxError)) throw error;
+      unread.push(`${name}: ${error.message}`);
+    }
+  }
+  return { files, unread };
 }
 
 export interface FilePlan {

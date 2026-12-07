@@ -17,12 +17,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { openDb } from "../src/db/client";
 import { accounts } from "../src/db/schema";
-import { OfxError, parseOfx } from "../src/ingest/ofx";
+import { OfxError } from "../src/ingest/ofx";
 import { outsideRepository, SimplefinError } from "../src/ingest/simplefin";
-import { planRebuild, rebuild, StatementsError, type StatementFile } from "../src/ingest/statements";
+import { planRebuild, readStatementFiles, rebuild, StatementsError } from "../src/ingest/statements";
 import { defaultNamingProvider } from "../src/naming/provider";
-
-const READABLE = new Set([".ofx", ".qfx", ".qbo"]);
 
 async function main() {
   const args = process.argv.slice(2);
@@ -59,20 +57,7 @@ async function main() {
   } catch {
     throw new StatementsError("The statements folder could not be read.");
   }
-  const files: StatementFile[] = [];
-  const unread: string[] = [];
-  for (const name of names) {
-    if (!READABLE.has(path.extname(name).toLowerCase())) {
-      unread.push(`${name}: not an OFX, QFX or QBO file`);
-      continue;
-    }
-    try {
-      files.push({ name, statement: parseOfx(readFileSync(path.join(folder, name), "latin1")) });
-    } catch (error) {
-      if (!(error instanceof OfxError)) throw error;
-      unread.push(`${name}: ${error.message}`);
-    }
-  }
+  const { files, unread } = readStatementFiles(names.map((name) => ({ name, bytes: readFileSync(path.join(folder, name)) })));
   if (files.length === 0 && unread.length === 0) throw new StatementsError("The statements folder is empty.");
 
   const old = await openDb({ url: "", dir: from });
