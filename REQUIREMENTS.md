@@ -62,7 +62,7 @@ Show, hide and reorder predefined widgets. Save account filters and date ranges.
 - Forward projection and scenarios, tax-category rollups, category budgets and budget-against-actual.
 - Investment performance adjusted for contributions and withdrawals, benchmarks, tax lots.
 - Intraday updates and live market prices.
-- Natural-language questions over the data.
+- Natural-language questions answered by the product. A person's own assistant may read the dashboard's numbers through a read-only MCP server, under the limits in ADR-0008; the product itself generates no answers.
 - A free-form dashboard builder.
 
 ## 10. Constraints
