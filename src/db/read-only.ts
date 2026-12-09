@@ -11,7 +11,7 @@ import * as schema from "./schema";
 
 /*
  * A connection that cannot write, for the private instance's MCP server
- * (ADR-0008 clause 4, ADR-0009). Read-only by what the connection is, not by
+ * (ADR-0008 clause 4, ADR-0010). Read-only by what the connection is, not by
  * which queries the server happens to send.
  *
  * - Postgres (FV_MCP_DATABASE_URL): the URL names a login role the maintainer

@@ -4,7 +4,7 @@ import { createFinanceServer } from "./server";
 import { demoSource } from "./sources";
 
 /*
- * The demo's MCP endpoint over HTTP (ADR-0008 clause 7, ADR-0009): stateless,
+ * The demo's MCP endpoint over HTTP (ADR-0008 clause 7, ADR-0010): stateless,
  * one server instance per request, inside the existing Next.js process. It
  * reads the shared synthetic snapshot and never a visitor's cookie or state.
  */

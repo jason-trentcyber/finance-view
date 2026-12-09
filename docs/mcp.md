@@ -1,6 +1,6 @@
 # MCP: asking the household's numbers from an assistant
 
-The product offers six read-only tools over the Model Context Protocol (ADR-0008, ADR-0009): `net_worth`, `cashflow`, `recurring_charges`, `search_transactions`, `accounts` and `investments`. Each returns the numbers the dashboard shows for the same inputs, as JSON with amounts in integer cents. Nothing any tool does can change anything. Procedure lives in a skill, not the tools: `skills/monthly-review/` is the example.
+The product offers six read-only tools over the Model Context Protocol (ADR-0008, ADR-0010): `net_worth`, `cashflow`, `recurring_charges`, `search_transactions`, `accounts` and `investments`. Each returns the numbers the dashboard shows for the same inputs, as JSON with amounts in integer cents. Nothing any tool does can change anything. Procedure lives in a skill, not the tools: `skills/monthly-review/` is the example.
 
 ## The public demo
 

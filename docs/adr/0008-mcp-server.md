@@ -1,6 +1,6 @@
 # ADR-0008: an MCP server answers with the product's own numbers, read-only
 
-Status: proposed 2026-12-08, in the pull request for issue #79. Decided when the maintainer merges it. Narrows the rejection of natural-language questions in ADR-0003 and brings one item of REQUIREMENTS.md section 9 into scope under the limits below; everything else in ADR-0003 stands. Its open items settled by ADR-0009.
+Status: proposed 2026-12-08, in the pull request for issue #79. Decided when the maintainer merges it. Narrows the rejection of natural-language questions in ADR-0003 and brings one item of REQUIREMENTS.md section 9 into scope under the limits below; everything else in ADR-0003 stands. Its open items settled by ADR-0010.
 
 ## Context
 

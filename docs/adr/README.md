@@ -15,5 +15,5 @@ An ADR records what was decided and why. A mechanism is tried in a throwaway spi
 | 0005 | Public demo hosting and visitor isolation | proposed in the pull request for #11; decided on merge |
 | 0006 | SimpleFIN Bridge as the bank aggregator | decided; the window in clause 5 superseded by ADR-0007 |
 | 0007 | SimpleFIN is asked for 45 days at a time | proposed in the pull request for #37; decided on merge |
-| 0008 | An MCP server answers with the product's own numbers, read-only | proposed in the pull request for #79; decided on merge; open items settled by ADR-0009 |
-| 0009 | How the MCP server's connection is read-only, and how the demo serves it | proposed in the pull request for #80; decided on merge |
+| 0008 | An MCP server answers with the product's own numbers, read-only | proposed in the pull request for #79; decided on merge; open items settled by ADR-0010 |
+| 0010 | How the MCP server's connection is read-only, and how the demo serves it | proposed in the pull request for #80; decided on merge |

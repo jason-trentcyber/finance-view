@@ -1,4 +1,4 @@
-# ADR-0009: how the MCP server's connection is read-only, and how the demo serves it
+# ADR-0010: how the MCP server's connection is read-only, and how the demo serves it
 
 Status: proposed 2026-12-09, in the pull request for issue #80. Decided when the maintainer merges it. Settles the three items ADR-0008 left open; the rest of ADR-0008 stands.
 
