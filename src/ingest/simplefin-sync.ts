@@ -88,6 +88,10 @@ export class SimplefinSource implements IngestionSource {
  * themselves are not touched (ADR-0003); the ledger reads each one with the sign its account's current class
  * expects. A balance that already has a row keeps it, so a second sync, or a change back, records nothing twice.
  * Balances a person typed are their own entry and are left as typed.
+ *
+ * This holds because every statement balance a synced account can have was signed by its type in
+ * `SimplefinSource.read` (or copied from one by `rebuild`). A source that stores a bank's own sign as a
+ * statement balance on a synced account, such as an OFX ledger balance, would need its balances kept out of this.
  */
 async function recordClassChanges(db: Db, next: readonly { id: string; class: "asset" | "liability" }[]): Promise<void> {
   const ids = next.map((n) => n.id);
