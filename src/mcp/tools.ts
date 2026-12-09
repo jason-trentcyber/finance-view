@@ -10,7 +10,7 @@ import { matchesSearch } from "@/domain/search";
 import { freshness } from "@/domain/staleness";
 import { periodsInMonths } from "@/server/dashboard";
 import type { Ledger } from "@/server/ledger";
-import type { RecurringWithDecision } from "@/server/recurring";
+import { monthlyEquivalent, recurringGroup, type RecurringWithDecision } from "@/server/recurring";
 
 /*
  * The MCP tools (ADR-0008 clause 1): each a thin wrapper over the functions the
@@ -275,13 +275,6 @@ function seriesOut(r: RecurringWithDecision, byTx: ReadonlyMap<number, LedgerTra
   };
 }
 
-/** The recurring page's groups: active and stopped leave out what a person dismissed. */
-export function recurringGroup(all: readonly RecurringWithDecision[], status: Input<"recurring_charges">["status"]) {
-  if (status === "all") return [...all];
-  if (status === "dismissed") return all.filter((r) => r.decision === "dismissed");
-  return all.filter((r) => r.status === status && r.decision !== "dismissed");
-}
-
 export async function recurringCharges(source: McpSource, input: Input<"recurring_charges">) {
   const ledger = await source.ledger();
   const all = await source.recurring(ledger);
@@ -293,7 +286,7 @@ export async function recurringCharges(source: McpSource, input: Input<"recurrin
     status: input.status,
     charges: recurringGroup(all, input.status).map((r) => seriesOut(r, byTx)),
     active_count: active.length,
-    active_monthly_equivalent_cents: active.reduce((s, r) => s + (r.cadence === "monthly" ? r.lastAmountCents : Math.round(r.lastAmountCents / 12)), 0),
+    active_monthly_equivalent_cents: monthlyEquivalent(active),
     note: "Found from the transactions: the same merchant at a steady monthly or yearly interval. A loan payment is listed here but is not spending. original_description is the bank's text for the latest charge, as received.",
   };
 }
