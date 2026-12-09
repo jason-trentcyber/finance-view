@@ -1,7 +1,7 @@
-import { eq, inArray, min, sql } from "drizzle-orm";
+import { and, eq, inArray, min, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { isMarkedSynthetic } from "@/db/safety";
-import { accounts, bankTransactions, householdMeta } from "@/db/schema";
+import { accounts, balanceClasses, balances, bankTransactions, householdMeta } from "@/db/schema";
 import { addDays, type IsoDate } from "@/domain/dates";
 import type { NamingProvider } from "@/naming/provider";
 import { ingest, type IngestionBatch, type IngestionSource, type IngestResult } from "./ingest";
@@ -79,6 +79,31 @@ export class SimplefinSource implements IngestionSource {
       batch.balances.push({ accountId: id, asOf: a.balanceOn, balanceCents, source: "statement" });
     }
     return batch;
+  }
+}
+
+/**
+ * Before an account's class changes (a card first marked as checking, corrected in the accounts file), the
+ * statement balances already stored for it are recorded with the class their sign was given under. The rows
+ * themselves are not touched (ADR-0003); the ledger reads each one with the sign its account's current class
+ * expects. A balance that already has a row keeps it, so a second sync, or a change back, records nothing twice.
+ * Balances a person typed are their own entry and are left as typed.
+ *
+ * This holds because every statement balance a synced account can have was signed by its type in
+ * `SimplefinSource.read` (or copied from one by `rebuild`). A source that stores a bank's own sign as a
+ * statement balance on a synced account, such as an OFX ledger balance, would need its balances kept out of this.
+ */
+async function recordClassChanges(db: Db, next: readonly { id: string; class: "asset" | "liability" }[]): Promise<void> {
+  const ids = next.map((n) => n.id);
+  const stored = new Map((await db.select({ id: accounts.id, class: accounts.class }).from(accounts).where(inArray(accounts.id, ids))).map((a) => [a.id, a.class]));
+  const changed = next.filter((n) => stored.has(n.id) && stored.get(n.id) !== n.class);
+  for (const c of changed) {
+    const was = stored.get(c.id)!;
+    const rows = await db
+      .select({ asOf: balances.asOf })
+      .from(balances)
+      .where(and(eq(balances.accountId, c.id), eq(balances.source, "statement")));
+    if (rows.length) await db.insert(balanceClasses).values(rows.map((r) => ({ accountId: c.id, asOf: r.asOf, class: was }))).onConflictDoNothing();
   }
 }
 
@@ -160,6 +185,7 @@ export async function syncSimplefin(
   });
 
   if (included.length) {
+    await recordClassChanges(db, included.map((a) => ({ id: accountId(a.id), class: classOf(options.choices[a.id]!.type as SimplefinAccountType) })));
     await db
       .insert(accounts)
       .values(

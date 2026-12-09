@@ -88,6 +88,25 @@ export const balances = pgTable(
   (t) => [uniqueIndex("balances_account_asof_uq").on(t.accountId, t.asOf)],
 );
 
+/**
+ * The class a statement balance's sign was given when it was stored, kept for a balance whose account has
+ * since changed class. A sync stores what is owed as a positive amount, so a balance stored while a card
+ * was marked as checking has an owned sign. The stored balance is never changed (ADR-0003); reading it
+ * through this row gives it the sign its account's current class expects. A balance with no row here was
+ * stored under its account's current class. Rows are only added, never changed (migration 0005).
+ */
+export const balanceClasses = pgTable(
+  "balance_classes",
+  {
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    asOf: date("as_of", { mode: "string" }).notNull(),
+    class: text("class", { enum: ["asset", "liability"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.asOf] }), check("balance_classes_class_ck", sql`${t.class} in ('asset','liability')`)],
+);
+
 export const securities = pgTable("securities", {
   symbol: text("symbol").primaryKey(),
   name: text("name").notNull(),
