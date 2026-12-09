@@ -135,7 +135,7 @@ describe("issue #65: a card first marked as checking, then corrected", () => {
     ];
     for (const attempt of attempts) {
       const error = await attempt.then(() => null, (e: Error & { cause?: Error }) => `${e.message} ${e.cause?.message ?? ""}`);
-      expect(error).toMatch(/bank record is immutable/);
+      expect(error).toMatch(/the class a balance was stored under is fixed/);
     }
   });
 
@@ -170,5 +170,41 @@ describe("issue #65, check 4: a checking account first marked as a card, then co
     }
     // Stored as the wrong type gave them, and left so.
     expect((await storedBalances(h, accountId(ACCT))).map((b) => b.balanceCents)).toEqual([-50_000, -50_000, 50_000]);
+  });
+});
+
+describe("issue #65: a class corrected, then changed back", () => {
+  let h: DbHandle;
+  const ACCT = "ACT-changed-back";
+
+  beforeAll(async () => {
+    h = await openTestDb();
+    await sync(h, D1, { [ACCT]: "checking" }, { [ACCT]: "-1234.56" });
+    await sync(h, D2, { [ACCT]: "checking" }, { [ACCT]: "-1300.00" });
+    await sync(h, D3, { [ACCT]: "credit_card" }, { [ACCT]: "-1310.25" });
+    await sync(h, D4, { [ACCT]: "checking" }, { [ACCT]: "-1400.00" });
+  });
+  afterAll(async () => h.close());
+
+  it("reads every day, from each period, with the sign the current class expects", async () => {
+    // Checking again: the Bridge's negative balance is a negative amount owned, on every day.
+    const owned = { [D1]: -123_456, [D2]: -130_000, [D3]: -131_025, [D4]: -140_000 };
+    for (const [day, cents] of Object.entries(owned)) {
+      const point = await netWorthOn(h, day);
+      expect(point.accounts.find((a) => a.accountId === accountId(ACCT)), day).toMatchObject({ asOf: day, balanceCents: cents });
+      expect(point, day).toMatchObject({ assetsCents: cents, liabilitiesCents: 0, netCents: cents });
+    }
+  });
+
+  it("keeps the class each balance was first recorded under, and a further sync adds nothing", async () => {
+    const recorded = () => h.db.select({ asOf: balanceClasses.asOf, class: balanceClasses.class }).from(balanceClasses).orderBy(balanceClasses.asOf);
+    expect(await recorded()).toEqual([
+      { asOf: D1, class: "asset" },
+      { asOf: D2, class: "asset" },
+      { asOf: D3, class: "liability" },
+    ]);
+    await sync(h, D4, { [ACCT]: "checking" }, { [ACCT]: "-1400.00" });
+    expect(await recorded()).toHaveLength(3);
+    expect((await storedBalances(h, accountId(ACCT))).map((b) => b.balanceCents)).toEqual([-123_456, -130_000, 131_025, -140_000]);
   });
 });
