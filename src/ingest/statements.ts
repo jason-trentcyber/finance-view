@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { hasAnyData, isMarkedSynthetic } from "@/db/safety";
-import { accounts, balances, bankTransactions, dashboardSettings, holdings, householdMeta, recurringDecisions, rules, securities } from "@/db/schema";
+import { accounts, balanceClasses, balances, bankTransactions, dashboardSettings, holdings, householdMeta, recurringDecisions, rules, securities } from "@/db/schema";
 import { addDays, type IsoDate } from "@/domain/dates";
 import type { NamingProvider } from "@/naming/provider";
 import { ingest, type IngestionBatch, type IngestResult } from "./ingest";
@@ -253,6 +253,7 @@ export async function rebuild(from: Db, into: Db, plan: RebuildPlan, provider: N
   };
   await copy(await from.select().from(securities), (c) => into.insert(securities).values(c));
   await copy(await from.select().from(balances).orderBy(balances.id), (c) => into.insert(balances).values(c.map((b) => ({ ...b, id: undefined }))));
+  await copy(await from.select().from(balanceClasses), (c) => into.insert(balanceClasses).values(c));
   await copy(await from.select().from(holdings), (c) => into.insert(holdings).values(c));
   // In their original order, so a later rule still reads as later. Their ids are new; nothing carried over refers to one.
   await copy(await from.select().from(rules).orderBy(rules.id), (c) => into.insert(rules).values(c.map((r) => ({ ...r, id: undefined }))));
