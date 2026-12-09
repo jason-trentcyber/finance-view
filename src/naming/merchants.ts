@@ -12,6 +12,9 @@ import type { CategoryId } from "@/domain/categories";
  * "TARGET T 0012". A pattern matches whole words only, so "SHELL" is never
  * found inside "SHELLFISH". In a pattern, "#" stands for a word of digits:
  * "SHELL #" is the fuel company's store number, which "THE SHELL SHACK" lacks.
+ * A name made only of ordinary words or single letters ("AT T", "BEST BUY",
+ * "STAPLES") always needs something after it, usually that number, so
+ * "PURCHASE AT T-1834" and "STAPLES CENTER PARKING" are never guessed.
  *
  * A merchant whose category is a coin toss is left out: drugstores (Health or
  * Shopping), convenience stores that sell fuel (Transport or Dining), auto
@@ -27,9 +30,16 @@ export interface Merchant {
   readonly name: string;
   readonly categoryId: CategoryId;
   readonly patterns: readonly string[];
+  /**
+   * A delivery service that takes the payment for a restaurant or a store, so
+   * the description often names both: "DOORDASH*MCDONALDS". The service took
+   * the money, so it is always the answer when it matches.
+   */
+  readonly delivers?: true;
 }
 
 const m = (name: string, categoryId: CategoryId, ...patterns: string[]): Merchant => ({ name, categoryId, patterns });
+const delivery = (name: string, categoryId: CategoryId, ...patterns: string[]): Merchant => ({ name, categoryId, patterns, delivers: true });
 
 export const MERCHANTS: readonly Merchant[] = [
   // ---- Groceries: supermarkets, warehouse clubs, grocery delivery --------------
@@ -41,17 +51,17 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Albertsons", "groceries", "ALBERTSONS"),
   m("Publix", "groceries", "PUBLIX"),
   m("H-E-B", "groceries", "H E B", "HEB GROCERY", "HEB FOOD", "HEB #"),
-  m("Whole Foods Market", "groceries", "WHOLE FOODS", "WHOLEFDS"),
+  m("Whole Foods Market", "groceries", "WHOLE FOODS MARKET", "WHOLE FOODS MKT", "WHOLE FOODS #", "WHOLEFDS"),
   m("Trader Joe's", "groceries", "TRADER JOES", "TRADER JOE S"),
   m("Aldi", "groceries", "ALDI"),
   m("Lidl", "groceries", "LIDL"),
   m("Wegmans", "groceries", "WEGMANS"),
   m("Hy-Vee", "groceries", "HY VEE", "HYVEE"),
-  m("Food Lion", "groceries", "FOOD LION"),
-  m("Giant Eagle", "groceries", "GIANT EAGLE"),
-  m("Giant Food", "groceries", "GIANT FOOD"),
-  m("Stop & Shop", "groceries", "STOP SHOP", "STOP AND SHOP"),
-  m("ShopRite", "groceries", "SHOPRITE", "SHOP RITE"),
+  m("Food Lion", "groceries", "FOOD LION #"),
+  m("Giant Eagle", "groceries", "GIANT EAGLE #"),
+  m("Giant Food", "groceries", "GIANT FOOD #"),
+  m("Stop & Shop", "groceries", "STOP SHOP #", "STOP AND SHOP #"),
+  m("ShopRite", "groceries", "SHOPRITE", "SHOP RITE #"),
   m("Harris Teeter", "groceries", "HARRIS TEETER"),
   m("Ralphs", "groceries", "RALPHS"),
   m("Sprouts Farmers Market", "groceries", "SPROUTS FARMERS", "SPROUTS FARMER"),
@@ -59,7 +69,7 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Jewel-Osco", "groceries", "JEWEL OSCO"),
   m("Winn-Dixie", "groceries", "WINN DIXIE"),
   m("Piggly Wiggly", "groceries", "PIGGLY WIGGLY"),
-  m("Smart & Final", "groceries", "SMART FINAL", "SMART AND FINAL"),
+  m("Smart & Final", "groceries", "SMART FINAL #", "SMART AND FINAL #"),
   m("WinCo Foods", "groceries", "WINCO FOODS", "WINCO"),
   m("Food 4 Less", "groceries", "FOOD 4 LESS"),
   m("Save A Lot", "groceries", "SAVE A LOT", "SAVEALOT"),
@@ -74,34 +84,34 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Stater Bros.", "groceries", "STATER BROS"),
   m("The Fresh Market", "groceries", "THE FRESH MARKET"),
   m("Acme Markets", "groceries", "ACME MARKETS"),
-  m("Instacart", "groceries", "INSTACART"),
+  delivery("Instacart", "groceries", "INSTACART"),
   m("Amazon Fresh", "groceries", "AMAZON FRESH"),
 
   // ---- Dining: restaurants, coffee, food delivery ------------------------------
   m("McDonald's", "dining", "MCDONALDS", "MCDONALD S", "MC DONALDS"),
   m("Starbucks", "dining", "STARBUCKS", "SBUX"),
   m("Chick-fil-A", "dining", "CHICK FIL A", "CHICKFILA"),
-  m("Taco Bell", "dining", "TACO BELL"),
+  m("Taco Bell", "dining", "TACO BELL #"),
   m("Wendy's", "dining", "WENDYS"),
   m("Burger King", "dining", "BURGER KING"),
   m("Subway", "dining", "SUBWAY #", "SUBWAY RESTAURANT"),
   m("Dunkin'", "dining", "DUNKIN"),
-  m("Chipotle", "dining", "CHIPOTLE"),
-  m("Domino's", "dining", "DOMINOS"),
-  m("Pizza Hut", "dining", "PIZZA HUT"),
+  m("Chipotle", "dining", "CHIPOTLE #", "CHIPOTLE ONLINE", "CHIPOTLE MEXICAN"),
+  m("Domino's", "dining", "DOMINOS #", "DOMINOS PIZZA"),
+  m("Pizza Hut", "dining", "PIZZA HUT #"),
   m("Papa John's", "dining", "PAPA JOHNS"),
   m("Panera Bread", "dining", "PANERA"),
-  m("Sonic Drive-In", "dining", "SONIC DRIVE"),
+  m("Sonic Drive-In", "dining", "SONIC DRIVE IN #", "SONIC DRIVE #"),
   m("Arby's", "dining", "ARBYS"),
   m("Popeyes", "dining", "POPEYES"),
   m("KFC", "dining", "KFC"),
   m("Jack in the Box", "dining", "JACK IN THE BOX"),
-  m("Five Guys", "dining", "FIVE GUYS"),
-  m("Shake Shack", "dining", "SHAKE SHACK"),
+  m("Five Guys", "dining", "FIVE GUYS #"),
+  m("Shake Shack", "dining", "SHAKE SHACK #"),
   m("In-N-Out Burger", "dining", "IN N OUT"),
   m("Whataburger", "dining", "WHATABURGER"),
   m("Panda Express", "dining", "PANDA EXPRESS"),
-  m("Dairy Queen", "dining", "DAIRY QUEEN"),
+  m("Dairy Queen", "dining", "DAIRY QUEEN #"),
   m("Little Caesars", "dining", "LITTLE CAESARS"),
   m("Wingstop", "dining", "WINGSTOP"),
   m("Culver's", "dining", "CULVERS"),
@@ -124,7 +134,7 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Waffle House", "dining", "WAFFLE HOUSE"),
   m("Krispy Kreme", "dining", "KRISPY KREME"),
   m("Tim Hortons", "dining", "TIM HORTONS"),
-  m("Dutch Bros", "dining", "DUTCH BROS"),
+  m("Dutch Bros", "dining", "DUTCH BROS #", "DUTCH BROS COFFEE"),
   m("Peet's Coffee", "dining", "PEETS COFFEE", "PEETS"),
   m("Sweetgreen", "dining", "SWEETGREEN"),
   m("Noodles & Company", "dining", "NOODLES COMPANY", "NOODLES CO"),
@@ -133,26 +143,26 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Del Taco", "dining", "DEL TACO"),
   m("Carl's Jr.", "dining", "CARLS JR"),
   m("Hardee's", "dining", "HARDEES"),
-  m("Red Robin", "dining", "RED ROBIN"),
+  m("Red Robin", "dining", "RED ROBIN #"),
   m("P.F. Chang's", "dining", "P F CHANGS", "PF CHANGS"),
   m("Firehouse Subs", "dining", "FIREHOUSE SUBS"),
   m("El Pollo Loco", "dining", "EL POLLO LOCO"),
   m("White Castle", "dining", "WHITE CASTLE"),
-  m("Potbelly", "dining", "POTBELLY"),
+  m("Potbelly", "dining", "POTBELLY #", "POTBELLY SANDWICH"),
   m("Smoothie King", "dining", "SMOOTHIE KING"),
   m("Tropical Smoothie Cafe", "dining", "TROPICAL SMOOTHIE"),
   m("Jamba", "dining", "JAMBA"),
   m("Crumbl", "dining", "CRUMBL"),
   m("Auntie Anne's", "dining", "AUNTIE ANNES"),
   m("Cinnabon", "dining", "CINNABON"),
-  m("DoorDash", "dining", "DOORDASH"),
-  m("Uber Eats", "dining", "UBER EATS", "UBEREATS"),
-  m("Grubhub", "dining", "GRUBHUB"),
+  delivery("DoorDash", "dining", "DOORDASH"),
+  delivery("Uber Eats", "dining", "UBER EATS", "UBEREATS"),
+  delivery("Grubhub", "dining", "GRUBHUB"),
 
   // ---- Transport: fuel, charging, rideshare, tolls, parking, car service -------
-  m("Shell", "transport", "SHELL OIL", "SHELL SERVICE", "SHELL #"),
-  m("ExxonMobil", "transport", "EXXON", "MOBIL", "EXXONMOBIL", "EXXON MOBIL"),
-  m("Chevron", "transport", "CHEVRON"),
+  m("Shell", "transport", "SHELL OIL #", "SHELL SERVICE #", "SHELL #"),
+  m("ExxonMobil", "transport", "EXXON", "MOBIL #", "EXXONMOBIL", "EXXON MOBIL"),
+  m("Chevron", "transport", "CHEVRON #"),
   m("BP", "transport", "BP #"),
   m("Texaco", "transport", "TEXACO"),
   m("Sunoco", "transport", "SUNOCO"),
@@ -180,56 +190,56 @@ export const MERCHANTS: readonly Merchant[] = [
   m("FasTrak", "transport", "FASTRAK"),
   m("ParkMobile", "transport", "PARKMOBILE"),
   m("SpotHero", "transport", "SPOTHERO"),
-  m("Jiffy Lube", "transport", "JIFFY LUBE"),
+  m("Jiffy Lube", "transport", "JIFFY LUBE #"),
   m("Valvoline", "transport", "VALVOLINE"),
   m("Firestone", "transport", "FIRESTONE"),
   m("Discount Tire", "transport", "DISCOUNT TIRE"),
-  m("Midas", "transport", "MIDAS"),
+  m("Midas", "transport", "MIDAS #"),
 
   // ---- Shopping: general merchandise, online marketplaces, clothing, hobbies ---
   m("Walmart", "shopping", "WALMART", "WAL MART", "WM SUPERCENTER"),
   m("Target", "shopping", "TARGET #", "TARGET T #", "TARGET COM", "TARGET STORE"),
   m("Amazon", "shopping", "AMAZON COM", "AMZN MKTP", "AMAZON MKTPL", "AMAZON MARKETPLACE", "AMAZON MKTPLACE"),
-  m("Best Buy", "shopping", "BEST BUY", "BESTBUY"),
+  m("Best Buy", "shopping", "BEST BUY #", "BESTBUY"),
   m("eBay", "shopping", "EBAY"),
   m("Etsy", "shopping", "ETSY"),
-  m("Apple Store", "shopping", "APPLE STORE"),
+  m("Apple Store", "shopping", "APPLE STORE R #"),
   m("TJ Maxx", "shopping", "TJ MAXX", "TJMAXX", "T J MAXX"),
-  m("Marshalls", "shopping", "MARSHALLS"),
+  m("Marshalls", "shopping", "MARSHALLS #"),
   m("Ross Dress for Less", "shopping", "ROSS STORES", "ROSS DRESS"),
   m("Kohl's", "shopping", "KOHLS"),
   m("Macy's", "shopping", "MACYS"),
   m("Nordstrom", "shopping", "NORDSTROM"),
   m("JCPenney", "shopping", "JCPENNEY", "JC PENNEY"),
-  m("Old Navy", "shopping", "OLD NAVY"),
-  m("Nike", "shopping", "NIKE"),
+  m("Old Navy", "shopping", "OLD NAVY #"),
+  m("Nike", "shopping", "NIKE #", "NIKE COM"),
   m("Foot Locker", "shopping", "FOOT LOCKER"),
   m("Dollar Tree", "shopping", "DOLLAR TREE"),
   m("Dollar General", "shopping", "DOLLAR GENERAL"),
-  m("Five Below", "shopping", "FIVE BELOW"),
+  m("Five Below", "shopping", "FIVE BELOW #"),
   m("Michaels", "shopping", "MICHAELS STORES", "MICHAELS #"),
-  m("Hobby Lobby", "shopping", "HOBBY LOBBY"),
+  m("Hobby Lobby", "shopping", "HOBBY LOBBY #"),
   m("Joann", "shopping", "JOANN"),
-  m("Big Lots", "shopping", "BIG LOTS"),
+  m("Big Lots", "shopping", "BIG LOTS #"),
   m("Burlington", "shopping", "BURLINGTON STORES", "BURLINGTON COAT"),
   m("Dick's Sporting Goods", "shopping", "DICKS SPORTING", "DICK S SPORTING"),
   m("Academy Sports", "shopping", "ACADEMY SPORTS"),
   m("REI", "shopping", "REI #", "REI COM"),
   m("Petco", "shopping", "PETCO"),
   m("PetSmart", "shopping", "PETSMART"),
-  m("Chewy", "shopping", "CHEWY"),
+  m("Chewy", "shopping", "CHEWY COM", "CHEWY INC"),
   m("Ulta Beauty", "shopping", "ULTA"),
   m("Sephora", "shopping", "SEPHORA"),
   m("Bath & Body Works", "shopping", "BATH BODY WORKS", "BATH AND BODY WORKS"),
   m("Shein", "shopping", "SHEIN"),
   m("Temu", "shopping", "TEMU"),
   m("GameStop", "shopping", "GAMESTOP"),
-  m("Staples", "shopping", "STAPLES"),
+  m("Staples", "shopping", "STAPLES #", "STAPLES COM"),
   m("Office Depot", "shopping", "OFFICE DEPOT"),
   m("Barnes & Noble", "shopping", "BARNES NOBLE", "BARNES AND NOBLE"),
 
   // ---- Home: home improvement, furniture, household services -------------------
-  m("The Home Depot", "home", "HOME DEPOT", "HOMEDEPOT"),
+  m("The Home Depot", "home", "HOME DEPOT #", "HOMEDEPOT"),
   m("Lowe's", "home", "LOWES #", "LOWES HOME", "LOWES COM"),
   m("Menards", "home", "MENARDS"),
   m("Ace Hardware", "home", "ACE HARDWARE", "ACE HDWE"),
@@ -251,7 +261,7 @@ export const MERCHANTS: readonly Merchant[] = [
   // ---- Utilities: phone, internet, power, water, waste --------------------------
   m("Comcast Xfinity", "utilities", "COMCAST", "XFINITY"),
   m("Verizon", "utilities", "VERIZON", "VZWRLSS"),
-  m("AT&T", "utilities", "ATT", "AT T"),
+  m("AT&T", "utilities", "ATT", "AT T BILL", "AT T WIRELESS", "AT T MOBILITY", "AT T UVERSE", "AT T INTERNET"),
   m("T-Mobile", "utilities", "T MOBILE", "TMOBILE"),
   m("Cox Communications", "utilities", "COX COMM", "COX COMMUNICATIONS"),
   m("CenturyLink", "utilities", "CENTURYLINK"),
@@ -260,8 +270,8 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Cricket Wireless", "utilities", "CRICKET WIRELESS"),
   m("Starlink", "utilities", "STARLINK"),
   m("Duke Energy", "utilities", "DUKE ENERGY"),
-  m("PG&E", "utilities", "PGANDE", "PG E"),
-  m("Con Edison", "utilities", "CON ED", "CONED", "CON EDISON"),
+  m("PG&E", "utilities", "PGANDE"),
+  m("Con Edison", "utilities", "CONED", "CON EDISON"),
   m("Dominion Energy", "utilities", "DOMINION ENERGY"),
   m("Georgia Power", "utilities", "GEORGIA POWER"),
   m("Florida Power & Light", "utilities", "FLORIDA POWER LIGHT", "FPL"),
@@ -269,7 +279,7 @@ export const MERCHANTS: readonly Merchant[] = [
   m("National Grid", "utilities", "NATIONAL GRID"),
   m("Consumers Energy", "utilities", "CONSUMERS ENERGY"),
   m("Eversource", "utilities", "EVERSOURCE"),
-  m("Waste Management", "utilities", "WASTE MANAGEMENT", "WASTE MGMT"),
+  m("Waste Management", "utilities", "WASTE MGMT", "WM EZPAY"),
   m("Republic Services", "utilities", "REPUBLIC SERVICES"),
 
   // ---- Subscriptions: streaming, software, news --------------------------------
@@ -279,32 +289,32 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Disney+", "subscriptions", "DISNEY PLUS", "DISNEYPLUS"),
   m("YouTube Premium", "subscriptions", "YOUTUBE PREMIUM", "YOUTUBEPREMIUM"),
   m("YouTube TV", "subscriptions", "YOUTUBE TV", "YOUTUBETV"),
-  m("Max", "subscriptions", "HBO MAX", "HBOMAX", "MAX COM"),
+  m("Max", "subscriptions", "HBO MAX", "HBOMAX"),
   m("Paramount+", "subscriptions", "PARAMOUNT PLUS", "PARAMOUNTPLUS"),
   m("Peacock", "subscriptions", "PEACOCK TV", "PEACOCKTV", "PEACOCK PREMIUM"),
   m("Apple services", "subscriptions", "APPLE COM BILL"),
-  m("Amazon Prime", "subscriptions", "AMAZON PRIME", "PRIME VIDEO"),
-  m("DoorDash DashPass", "subscriptions", "DOORDASH DASHPASS"),
-  m("Audible", "subscriptions", "AUDIBLE"),
-  m("Adobe", "subscriptions", "ADOBE"),
-  m("Dropbox", "subscriptions", "DROPBOX"),
+  m("Amazon Prime", "subscriptions", "AMAZON PRIME", "PRIME VIDEO #", "PRIME VIDEO CHANNELS"),
+  delivery("DoorDash DashPass", "subscriptions", "DOORDASH DASHPASS"),
+  m("Audible", "subscriptions", "AUDIBLE #", "AUDIBLE COM", "AUDIBLE INC"),
+  m("Adobe", "subscriptions", "ADOBE #", "ADOBE INC", "ADOBE SYSTEMS", "ADOBE CREATIVE"),
+  m("Dropbox", "subscriptions", "DROPBOX #", "DROPBOX COM", "DROPBOX INC"),
   m("Google One", "subscriptions", "GOOGLE ONE", "GOOGLE STORAGE"),
   m("SiriusXM", "subscriptions", "SIRIUSXM", "SIRIUS XM"),
-  m("The New York Times", "subscriptions", "NYTIMES", "NY TIMES"),
+  m("The New York Times", "subscriptions", "NYTIMES"),
   m("The Wall Street Journal", "subscriptions", "WALL STREET JOURNAL"),
   m("ChatGPT", "subscriptions", "OPENAI", "CHATGPT"),
   m("Duolingo", "subscriptions", "DUOLINGO"),
   m("ESPN+", "subscriptions", "ESPN PLUS"),
-  m("Sling TV", "subscriptions", "SLING TV"),
+  m("Sling TV", "subscriptions", "SLING TV #"),
   m("Fubo", "subscriptions", "FUBOTV", "FUBO TV"),
-  m("Zoom", "subscriptions", "ZOOM US", "ZOOM COM"),
+  m("Zoom", "subscriptions", "ZOOM US #", "ZOOM COM #"),
   m("Canva", "subscriptions", "CANVA"),
   m("Grammarly", "subscriptions", "GRAMMARLY"),
 
   // ---- Insurance ----------------------------------------------------------------
   m("GEICO", "insurance", "GEICO"),
   m("Progressive", "insurance", "PROGRESSIVE INS", "PROGRESSIVE INSURANCE"),
-  m("State Farm", "insurance", "STATE FARM"),
+  m("State Farm", "insurance", "STATE FARM #", "STATE FARM INS", "STATE FARM INSURANCE"),
   m("Allstate", "insurance", "ALLSTATE"),
   m("Liberty Mutual", "insurance", "LIBERTY MUTUAL"),
   m("Farmers Insurance", "insurance", "FARMERS INS", "FARMERS INSURANCE"),
@@ -332,20 +342,20 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Regal", "entertainment", "REGAL CINEMAS", "REGAL THEATRES"),
   m("Cinemark", "entertainment", "CINEMARK"),
   m("Alamo Drafthouse", "entertainment", "ALAMO DRAFTHOUSE"),
-  m("Fandango", "entertainment", "FANDANGO"),
+  m("Fandango", "entertainment", "FANDANGO #", "FANDANGO COM"),
   m("Ticketmaster", "entertainment", "TICKETMASTER"),
   m("StubHub", "entertainment", "STUBHUB"),
   m("Live Nation", "entertainment", "LIVE NATION", "LIVENATION"),
   m("SeatGeek", "entertainment", "SEATGEEK"),
-  m("Steam", "entertainment", "STEAMGAMES", "STEAM GAMES", "STEAMPOWERED", "STEAM PURCHASE"),
+  m("Steam", "entertainment", "STEAMGAMES", "STEAM GAMES #", "STEAMPOWERED", "STEAM PURCHASE #"),
   m("Dave & Buster's", "entertainment", "DAVE BUSTERS", "DAVE AND BUSTERS"),
   m("Topgolf", "entertainment", "TOPGOLF"),
   m("Bowlero", "entertainment", "BOWLERO"),
-  m("Six Flags", "entertainment", "SIX FLAGS"),
+  m("Six Flags", "entertainment", "SIX FLAGS #", "SIXFLAGS"),
   m("Chuck E. Cheese", "entertainment", "CHUCK E CHEESE"),
 
   // ---- Travel: airlines, lodging, booking sites, car rental, cruises ------------
-  m("Delta Air Lines", "travel", "DELTA AIR"),
+  m("Delta Air Lines", "travel", "DELTA AIR #", "DELTA AIRLINES", "DELTA AIR LINES"),
   m("United Airlines", "travel", "UNITED AIRLINES", "UNITED AIR"),
   m("American Airlines", "travel", "AMERICAN AIRLINES", "AMERICAN AIR"),
   m("Southwest Airlines", "travel", "SOUTHWEST AIRLINES", "SOUTHWEST AIR"),
@@ -359,7 +369,7 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Hyatt", "travel", "HYATT"),
   m("Holiday Inn", "travel", "HOLIDAY INN"),
   m("Best Western", "travel", "BEST WESTERN"),
-  m("Motel 6", "travel", "MOTEL 6"),
+  m("Motel 6", "travel", "MOTEL 6 #"),
   m("La Quinta", "travel", "LA QUINTA INN", "LA QUINTA INNS"),
   m("Airbnb", "travel", "AIRBNB"),
   m("Vrbo", "travel", "VRBO"),
@@ -367,7 +377,7 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Booking.com", "travel", "BOOKING COM"),
   m("Hotels.com", "travel", "HOTELS COM"),
   m("Priceline", "travel", "PRICELINE"),
-  m("Hertz", "travel", "HERTZ"),
+  m("Hertz", "travel", "HERTZ #", "HERTZ RENT", "HERTZ CAR"),
   m("Enterprise Rent-A-Car", "travel", "ENTERPRISE RENT"),
   m("Avis", "travel", "AVIS RENT", "AVIS BUDGET"),
   m("Budget Rent a Car", "travel", "BUDGET RENT"),
@@ -454,18 +464,21 @@ export function looksLikeNotAPurchase(description: string): boolean {
 }
 
 /**
- * The merchant a description plainly names, or undefined. The longest matching
- * pattern wins, so "COSTCO GAS" is fuel and "COSTCO WHSE" groceries. When two
+ * The merchant a description plainly names, or undefined. A delivery service
+ * that matches wins over any restaurant or store also named, so
+ * "DOORDASH*MCDONALDS" is DoorDash. Otherwise the longest matching pattern
+ * wins, so "COSTCO GAS" is fuel and "COSTCO WHSE" groceries. When two
  * different merchants match equally well, or the description reads as a
  * payment, transfer, pay or cash, nothing is guessed.
  */
 export function findMerchant(description: string): Merchant | undefined {
   if (looksLikeNotAPurchase(description)) return undefined;
   const words = merchantWords(description);
+  const matched = COMPILED.filter(({ words: pattern }) => findWords(words, pattern) >= 0);
+  const candidates = matched.some((c) => c.merchant.delivers) ? matched.filter((c) => c.merchant.delivers) : matched;
   let best: Merchant[] = [];
   let bestLength = 0;
-  for (const { merchant, words: pattern } of COMPILED) {
-    if (findWords(words, pattern) < 0) continue;
+  for (const { merchant, words: pattern } of candidates) {
     const length = pattern.join(" ").length;
     if (length > bestLength) {
       best = [merchant];

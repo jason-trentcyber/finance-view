@@ -12,7 +12,8 @@ An ADR records what was decided and why. A mechanism is tried in a throwaway spi
 | 0002 | Stack, interface foundation and hosting | decided; demo hosting and demo capacity settled by ADR-0005; private-instance hosting open |
 | 0003 | Data in and readable transactions | decided; aggregator settled, and the order of clause 1 changed, by ADR-0006; rejection of natural-language questions narrowed by ADR-0008; model choice open |
 | 0004 | AI-first delivery method | decided |
-| 0005 | Public demo hosting and visitor isolation | proposed in the pull request for #11; decided on merge |
+| 0005 | Public demo hosting and visitor isolation | proposed in the pull request for #11; decided on merge; the only-provider sentence in clause 5 superseded by ADR-0009 |
 | 0006 | SimpleFIN Bridge as the bank aggregator | decided; the window in clause 5 superseded by ADR-0007 |
 | 0007 | SimpleFIN is asked for 45 days at a time | proposed in the pull request for #37; decided on merge |
 | 0008 | An MCP server answers with the product's own numbers, read-only | proposed in the pull request for #79; decided on merge |
+| 0009 | A fixed list may name transactions in the image; nothing that calls a model or the network may | proposed in the pull request for #59; decided on merge |

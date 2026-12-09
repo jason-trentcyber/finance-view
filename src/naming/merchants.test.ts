@@ -110,7 +110,16 @@ describe("which merchant wins", () => {
   });
 
   it("nobody, when two merchants are named equally plainly", () => {
-    expect(guess("DD *DOORDASH CHIPOTLE")).toBeNull();
+    expect(guess("KROGER PUBLIX 0412")).toBeNull();
+  });
+
+  it("the delivery service, always, when it names a restaurant or store too, however long that name is", () => {
+    expect(guess("DD *DOORDASH CHIPOTLE")).toEqual({ name: "DoorDash", categoryId: "dining" });
+    expect(guess("DOORDASH*THE CHEESECAKE FACTORY")).toEqual({ name: "DoorDash", categoryId: "dining" });
+    expect(guess("UBER *EATS TEXAS ROADHOUSE")).toEqual({ name: "Uber Eats", categoryId: "dining" });
+    expect(guess("INSTACART*WHOLE FOODS MARKET")).toEqual({ name: "Instacart", categoryId: "groceries" });
+    // The service's own longer pattern still wins over its shorter one.
+    expect(guess("DOORDASH DASHPASS")).toEqual({ name: "DoorDash DashPass", categoryId: "subscriptions" });
   });
 });
 
