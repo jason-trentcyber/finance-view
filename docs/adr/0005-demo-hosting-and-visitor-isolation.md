@@ -1,6 +1,6 @@
 # ADR-0005: public demo hosting and visitor isolation
 
-Status: proposed 2026-12-01, in the pull request for issue #11. Decided when the maintainer merges it. Settles the demo-capacity open item of ADR-0002.
+Status: proposed 2026-12-01, in the pull request for issue #11. Decided when the maintainer merges it. Settles the demo-capacity open item of ADR-0002. The sentence in clause 5 naming the fake as the only naming provider is superseded by ADR-0009.
 
 ## Context
 

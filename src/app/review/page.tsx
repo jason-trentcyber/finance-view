@@ -1,15 +1,22 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/bits";
 import { TransactionList } from "@/components/transactions/transaction-list";
+import { isWaitingForReview } from "@/domain/naming-status";
 import { getHousehold } from "@/server/household";
 
 export default async function ReviewPage() {
   const ledger = await (await getHousehold()).ledger();
-  const queue = ledger.transactions.filter((t) => t.status === "needs_review").reverse();
+  const queue = ledger.transactions.filter(isWaitingForReview).reverse();
   return (
     <>
       <PageHeader title="Review queue" />
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">
-        No rule recognised these descriptions, so they stay unnamed rather than guessed. Name one, and make a rule if the same merchant will come up again.
+        Neither a rule nor the built-in list of well-known merchants recognised these descriptions, so they stay unnamed. Name one, and make a rule if the
+        same merchant will come up again. Guesses from the merchant list are not here:{" "}
+        <Link href="/transactions?show=guesses" className="underline">
+          see the guesses
+        </Link>
+        .
       </p>
       <TransactionList transactions={queue} accounts={ledger.accounts} all={ledger.transactions} />
     </>

@@ -1,8 +1,9 @@
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { accounts, annotations, balances, bankTransactions, holdings, rules, transferExclusions, transferLinks } from "@/db/schema";
+import { accounts, annotations, balances, bankTransactions, holdings, householdMeta, rules, transferExclusions, transferLinks } from "@/db/schema";
 import { getCategory } from "@/domain/categories";
 import type { IsoDate } from "@/domain/dates";
+import { MERCHANT_LIST_VERSION } from "@/naming/merchants";
 import type { NamingProvider } from "@/naming/provider";
 import { findRule } from "@/naming/rules";
 import { accountKind, matchTransfers } from "./transfers";
@@ -146,4 +147,65 @@ export async function nameTransactions(db: Db, transactionIds: readonly number[]
   await insertChunked(out, (chunk) => db.insert(annotations).values(chunk));
   const needsReview = out.filter((o) => o.status === "needs_review").length;
   return { named: out.length - needsReview, needsReview };
+}
+
+/**
+ * Names the transactions waiting for review, the way ingestion would name
+ * them now: rules first, then the provider. Only a row still waiting is
+ * written, checked again as it is written, so anything a person named or
+ * categorised, and anything a rule or an earlier pass named, is left as it is.
+ * Running it again changes nothing. Returns how many it named.
+ */
+export async function nameWaiting(db: Db, provider: NamingProvider): Promise<number> {
+  const waiting = await db
+    .select({ id: bankTransactions.id, description: bankTransactions.originalDescription, amountCents: bankTransactions.amountCents })
+    .from(bankTransactions)
+    .innerJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+    .where(eq(annotations.status, "needs_review"));
+  if (waiting.length === 0) return 0;
+  const ruleRows = await db.select().from(rules);
+  const named: { id: number; readableName: string; categoryId: string; status: "rule" | "provider"; ruleId: number | null }[] = [];
+  const unmatched: typeof waiting = [];
+  for (const t of waiting) {
+    const rule = findRule(ruleRows, t.description, t.amountCents);
+    if (rule) named.push({ id: t.id, readableName: rule.readableName, categoryId: rule.categoryId, status: "rule", ruleId: rule.id });
+    else unmatched.push(t);
+  }
+  if (unmatched.length) {
+    const suggestions = await provider.suggest(unmatched.map((t) => ({ description: t.description })));
+    unmatched.forEach((t, i) => {
+      const s = suggestions[i];
+      if (s?.confident) named.push({ id: t.id, readableName: s.readableName, categoryId: s.categoryId, status: "provider", ruleId: null });
+    });
+  }
+  let written = 0;
+  for (const n of named) {
+    const rows = await db
+      .update(annotations)
+      .set({ readableName: n.readableName, categoryId: n.categoryId, status: n.status, ruleId: n.ruleId })
+      .where(and(eq(annotations.transactionId, n.id), eq(annotations.status, "needs_review")))
+      .returning({ id: annotations.transactionId });
+    written += rows.length;
+  }
+  return written;
+}
+
+/** Where an instance records that the pass over waiting transactions has run for this version of the merchant list. */
+export const MERCHANT_PASS_KEY = "merchant_list_pass";
+
+/**
+ * The pass over transactions already waiting for review, once per version of
+ * the built-in merchant list. Runs when the server opens the database, so an
+ * update and a restart are all a person does. Returns how many it named, or
+ * null when this version's pass had already run.
+ */
+export async function nameWaitingOnce(db: Db, provider: NamingProvider, version: string = MERCHANT_LIST_VERSION): Promise<number | null> {
+  const [done] = await db.select().from(householdMeta).where(eq(householdMeta.key, MERCHANT_PASS_KEY));
+  if (done?.value === version) return null;
+  const named = await nameWaiting(db, provider);
+  await db
+    .insert(householdMeta)
+    .values({ key: MERCHANT_PASS_KEY, value: version })
+    .onConflictDoUpdate({ target: householdMeta.key, set: { value: version } });
+  return named;
 }

@@ -12,12 +12,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CATEGORIES, type CategoryId } from "@/domain/categories";
+import type { LedgerTransaction } from "@/domain/ledger";
+import { namedBy } from "@/domain/naming-status";
 
 export interface CorrectableTransaction {
   id: number;
   originalDescription: string;
   readableName: string | null;
   categoryId: string | null;
+  /** How it got its current name: shown so a guess never reads as certain. */
+  status: LedgerTransaction["status"];
   suggestedPattern: string;
   /** The bank's amount, formatted. Shown, and offered as a limit on a rule; never editable. */
   amount: string;
@@ -121,6 +125,9 @@ export function CorrectDialog({ tx, label = "Edit", transfer }: { tx: Correctabl
             <DialogDescription className="break-words">
               The bank&apos;s record stays as it is: <span className="font-mono text-xs">{tx.originalDescription}</span>
             </DialogDescription>
+            <p className="text-sm text-muted-foreground" data-testid="named-by">
+              {namedBy(tx.status)}
+            </p>
           </DialogHeader>
           <div className="grid gap-1.5">
             <Label htmlFor="name">Name{makeRule ? "" : " (optional)"}</Label>
