@@ -275,6 +275,43 @@ describe("rebuilding history from statement files", () => {
       ]);
     });
 
+    // Transfers between the household's own accounts reach the other account with the opposite sign,
+    // so a correct file can match one account as written and another turned.
+    it("a correct checking file with three card payments is placed on checking", async () => {
+      await ingest(old.db, { transactions: [synced(CARD, "s-card-pay2", "2026-05-26", 300_00), synced(CARD, "s-card-pay3", "2026-04-26", 200_00)] }, provider);
+      const f: StatementFile = { name: "checking-pays-card.ofx", statement: statement([["f-a", "2026-06-21", -1_42], ["f-b", "2026-06-22", -1_42], ["f-c", "2026-06-25", -44_27], ["p1", "2026-06-26", -500_00], ["p2", "2026-05-26", -300_00], ["p3", "2026-04-26", -200_00]]) };
+      const plan = await planRebuild(old.db, [f]);
+      expect([plan.files[0]!.accountId, plan.files[0]!.shared, plan.files[0]!.reversed]).toEqual([CHECKING, 3, null]);
+    });
+
+    it("a correct card file whose payments also match checking turned is placed on the card", async () => {
+      await ingest(
+        old.db,
+        {
+          transactions: [
+            synced(CARD, "s-card-pay2", "2026-05-26", 300_00),
+            synced(CARD, "s-card-pay3", "2026-04-26", 200_00),
+            synced(CHECKING, "s-pay1", "2026-06-26", -500_00),
+            synced(CHECKING, "s-pay2", "2026-05-26", -300_00),
+            synced(CHECKING, "s-pay3", "2026-04-26", -200_00),
+          ],
+        },
+        provider,
+      );
+      const f: StatementFile = { name: "card.qfx", statement: statement([["c2", "2026-06-24", -80_00], ["c3", "2026-06-25", -23_10], ["p1", "2026-06-26", 500_00], ["p2", "2026-05-26", 300_00], ["p3", "2026-04-26", 200_00]]) };
+      const plan = await planRebuild(old.db, [f]);
+      expect([plan.files[0]!.accountId, plan.files[0]!.shared, plan.files[0]!.reversed]).toEqual([CARD, 5, null]);
+    });
+
+    it("a file that matches one account as written and another turned, neither clearly ahead, has no account and is not called reversed", async () => {
+      // As written: two shared with checking, not enough to place it. Turned: three with the card, not twice two.
+      const f: StatementFile = { name: "unclear.ofx", statement: statement([["u1", "2026-06-22", -1_42], ["u2", "2026-06-25", -44_27], ["u3", "2026-06-24", 80_00], ["u4", "2026-06-25", 23_10], ["u5", "2026-06-26", -500_00]]) };
+      const plan = await planRebuild(old.db, [f]);
+      expect(plan.files[0]).toMatchObject({ accountId: null, shared: 0, reversed: null });
+      // Not being called reversed, it can be placed by hand as any unplaced file can.
+      expect((await planRebuild(old.db, [f], { "unclear.ofx": CHECKING })).files[0]).toMatchObject({ accountId: CHECKING, shared: 2, reversed: null });
+    });
+
     it("4. is not what a file that matches nothing either way is called", async () => {
       const stray: StatementFile = { name: "stray.ofx", statement: statement([["x1", "2026-03-01", -1_00], ["x2", "2026-03-02", 3_00]]) };
       const plan = await planRebuild(old.db, [stray]);
