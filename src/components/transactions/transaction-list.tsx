@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { categoryName, getCategory } from "@/domain/categories";
 import { formatDate } from "@/domain/dates";
 import type { LedgerAccount, LedgerTransaction } from "@/domain/ledger";
+import { statusLabel } from "@/domain/naming-status";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { accountKind, linkCandidates, unlinkedByAmount } from "@/ingest/transfers";
@@ -51,7 +52,13 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
                     Unnamed
                   </Badge>
                 )}
-                {t.status === "manual" ? <span className="text-xs text-muted-foreground">corrected</span> : null}
+                {t.status === "provider" ? (
+                  <Badge variant="outline" className="text-muted-foreground" title="Named from the built-in list of well-known merchants. Edit it if it is wrong." data-testid="guess-label">
+                    {statusLabel(t.status)}
+                  </Badge>
+                ) : t.status === "manual" ? (
+                  <span className="text-xs text-muted-foreground">{statusLabel(t.status)}</span>
+                ) : null}
                 {"candidates" in transfer && transfer.freed && transfer.candidates.length > 0 ? (
                   <span className="text-xs text-muted-foreground" data-testid="other-side-hint">
                     possible other side to link
@@ -77,6 +84,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
                   originalDescription: t.originalDescription,
                   readableName: t.readableName,
                   categoryId: getCategory(t.categoryId)?.id ?? null,
+                  status: t.status,
                   suggestedPattern: suggestPattern(t.originalDescription),
                   amount: money(t.amountCents, { signed: true }),
                 }}

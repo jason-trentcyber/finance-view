@@ -47,7 +47,7 @@ describe("check 8: an invented merchant", () => {
   it("names what the rules match, and asks the provider only about the rest", async () => {
     expect(await annotationFor("CORNER BEAN CAFE").then((r) => r[0])).toEqual({ name: "Corner Bean Cafe", category: "dining", status: "rule" });
     const asked = provider.calls.flat().map((c) => c.description);
-    expect(new Set(asked)).toEqual(new Set(household.facts.unmatchedDescriptions));
+    expect(new Set(asked)).toEqual(new Set([...household.facts.unmatchedDescriptions, ...household.facts.guessed.map((g) => g.description)]));
   });
 
   it("gives the provider the description and nothing else, and makes no network call", () => {
