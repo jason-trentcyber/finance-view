@@ -1,12 +1,13 @@
-import { ruleMatches } from "@/naming/rules";
+import { normalizeDescription, ruleMatches } from "@/naming/rules";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asc, eq } from "drizzle-orm";
 import { openTestDb, type DbHandle } from "@/db/client";
 import { annotations, bankTransactions, rules } from "@/db/schema";
 import { ingest } from "@/ingest/ingest";
 import { FakeNamingProvider } from "@/naming/provider";
+import { generateHousehold } from "@/synthetic/household";
 import { seedSynthetic } from "@/synthetic/seed";
-import { correctTransaction, CorrectionError, listCorrections, suggestPattern, undoCorrection } from "./corrections";
+import { BOILERPLATE_WORDS, correctTransaction, CorrectionError, listCorrections, SHORTENED_DESCRIPTION_LENGTH, suggestPattern, undoCorrection } from "./corrections";
 
 let h: DbHandle;
 beforeAll(async () => {
@@ -117,7 +118,92 @@ describe("check 7 through the application path", () => {
 });
 
 describe("the suggested rule pattern", () => {
-  it("always matches the description it was suggested for", () => {
+  /** Invented descriptions in real bank formats, each with the payee it should name. */
+  const BANK_FORMATS: { description: string; payee: string; expected: string }[] = [
+    // ACH lines with TYPE:, ID:, CO: and NAME: fields. The account holder's NAME is not the payee.
+    { description: "ACH DEBIT TYPE: AUTOPAY ID: 4417730092 CO: HARBORLINE MUTUAL INS NAME: SAMPLE PERSON", payee: "HARBORLINE MUTUAL INS", expected: "HARBORLINE MUTUAL INS" },
+    { description: "ELECTRONIC WITHDRAWAL TYPE: ONLINE PMT ID: 9101234567 CO: CITY WATER UTIL NAME: SAMPLE PERSON", payee: "CITY WATER UTIL", expected: "CITY WATER UTIL" },
+    { description: "DEPOSIT ACH TYPE: PAYROLL ID: 1112223334 CO: INVENTED EMPLOYER NAME: SAMPLE PERSON", payee: "INVENTED EMPLOYER", expected: "INVENTED EMPLOYER" },
+    {
+      description: "ORIG CO NAME:INVENTED EMPLOYER ORIG ID:9876543210 DESC DATE:261130 CO ENTRY DESCR:PAYROLL SEC:PPD TRACE#:021000021234567 EED:261130 IND ID:00012 IND NAME:SAMPLE PERSON TRN: 3341234567TC",
+      payee: "INVENTED EMPLOYER",
+      expected: "INVENTED EMPLOYER ORIG",
+    },
+    { description: "INVENTED UTILITY CO DES:BILL PAY ID:XXXXX44190 INDN:SAMPLE PERSON CO ID:XXXXX12345 PPD", payee: "INVENTED UTILITY", expected: "INVENTED UTILITY CO" },
+    // Card purchases with a store number and a city.
+    { description: "WITHDRAWAL DEBIT CARD PURCHASE 11/28 NORTHGATE GROCERS #0412 SPRINGFIELD IL CARD 4471", payee: "NORTHGATE GROCERS", expected: "NORTHGATE GROCERS" },
+    { description: "DEBIT CARD PURCHASE XXXXX1234 BLUE HERON HARDWARE 0098 MAPLETON OR", payee: "BLUE HERON HARDWARE", expected: "BLUE HERON HARDWARE" },
+    { description: "CHECKCARD 1128 SUNNYSIDE BAKERY 5512 GREATER RIVERTON METROPOLITAN AREA SHOPPING CENTER", payee: "SUNNYSIDE BAKERY", expected: "SUNNYSIDE BAKERY" },
+    { description: "PURCHASE AUTHORIZED ON 11/27 OAKMONT CYCLE AND SKI SUPPLY OUTFITTERS RIVERTON WA S586331234567 CARD 4471", payee: "OAKMONT CYCLE", expected: "OAKMONT CYCLE AND SKI SUPPLY" },
+    // POS # lines with a long reference.
+    { description: "POS #401928374655 PINECREST FUEL STOP 7781 LAKEVIEW", payee: "PINECREST FUEL STOP", expected: "PINECREST FUEL STOP" },
+    { description: "POS # 20261130884512 TALLOW CANDLE CO 0412 NORTH SPRINGFIELD STATION HEIGHTS PLAZA AREA", payee: "TALLOW CANDLE", expected: "TALLOW CANDLE CO" },
+    { description: "POS PURCHASE MAPLE STREET PHARMACY #2231 RIVERTON WY 11/30 08:41 CARD XXXX4471 REF 88213004417", payee: "MAPLE STREET PHARMACY", expected: "POS PURCHASE MAPLE STREET PHARMACY" },
+    // SQ * lines.
+    { description: "SQ *MRKT STALL 7", payee: "MRKT STALL", expected: "SQ MRKT STALL" },
+    { description: "SQ *FIELD & FURROW FARM STAND RIVERTON WA ORDER NUMBER IS LONG ENOUGH TO BE CUT SHORT", payee: "FIELD & FURROW", expected: "SQ FIELD & FURROW FARM STAND RIVERTON WA ORDER NUMBER IS LONG" },
+  ];
+  /** Every description in the synthetic household, so the checks cover the seed's formats as well. */
+  const SEEDED = [...new Set(generateHousehold().transactions.map((t) => t.description))];
+  const ALL = [...BANK_FORMATS.map((c) => c.description), ...SEEDED];
+  const words = (s: string) => normalizeDescription(s).split(" ");
+
+  it("names the payee in each bank format", () => {
+    for (const { description, payee, expected } of BANK_FORMATS) {
+      const pattern = suggestPattern(description);
+      expect(pattern, description).toBe(expected);
+      expect(pattern, description).toContain(payee);
+    }
+  });
+
+  it("check 1: a suggestion always matches its own transaction", () => {
+    for (const description of ALL) {
+      const pattern = suggestPattern(description);
+      expect(normalizeDescription(description), description).toContain(pattern);
+      expect(ruleMatches({ pattern, match: "contains" }, description, -100), description).toBe(true);
+    }
+  });
+
+  it("check 2: a suggestion for a long description also matches its first 64 characters when the payee is within them", () => {
+    const long = BANK_FORMATS.filter((c) => c.description.length > SHORTENED_DESCRIPTION_LENGTH);
+    const payeeWithin = long.filter((c) => c.description.slice(0, SHORTENED_DESCRIPTION_LENGTH).includes(c.payee));
+    // Enough long cases of both kinds that the check means something.
+    expect(payeeWithin.length).toBeGreaterThanOrEqual(6);
+    expect(long.length).toBeGreaterThan(payeeWithin.length);
+    for (const { description } of payeeWithin) {
+      const shortened = description.slice(0, SHORTENED_DESCRIPTION_LENGTH);
+      expect(ruleMatches({ pattern: suggestPattern(description), match: "contains" }, shortened, -100), description).toBe(true);
+    }
+  });
+
+  it("check 3: no suggestion is only the bank's boilerplate", () => {
+    for (const description of ALL) {
+      const pattern = suggestPattern(description);
+      expect(
+        words(pattern).some((w) => !BOILERPLATE_WORDS.has(w)),
+        `${description} -> ${pattern}`,
+      ).toBe(true);
+    }
+    // Boilerplate followed by the payee keeps the payee.
+    expect(suggestPattern("WITHDRAWAL DEBIT CARD PURCHASE 11/28 NORTHGATE GROCERS #0412")).toBe("NORTHGATE GROCERS");
+    expect(suggestPattern("POS PURCHASE NORTHGATE GROCERS 0412")).toBe("POS PURCHASE NORTHGATE GROCERS");
+  });
+
+  it("check 4: a suggestion holds no word with a digit unless the description offers nothing else", () => {
+    for (const description of ALL) {
+      const pattern = suggestPattern(description);
+      const offersOther = words(description).some((w) => !/\d/.test(w) && w.length >= 3 && !BOILERPLATE_WORDS.has(w));
+      if (offersOther) expect(words(pattern).some((w) => /\d/.test(w)), `${description} -> ${pattern}`).toBe(false);
+    }
+    // Where nothing else is on offer, the whole description, numbers included.
+    expect(suggestPattern("MOBILE DEPOSIT REF 55102")).toBe("MOBILE DEPOSIT REF 55102");
+    expect(suggestPattern("A1 B2 C3")).toBe("A1 B2 C3");
+    // A non-payee field is used when it is all there is, rather than a number.
+    expect(suggestPattern("ACH TYPE: INSURANCE ID: 4417730092")).toBe("INSURANCE");
+  });
+
+  it("check 5: the earlier cases still give a pattern that matches and names the payee", () => {
+    // Old and new are the same for every one of these.
     const cases: [string, string][] = [
       ["SQ *MRKT STALL 7", "SQ MRKT STALL"],
       ["ACH INVENTED EMPLOYER 4471 PAYROLL", "ACH INVENTED EMPLOYER"],

@@ -29,6 +29,11 @@ export type AccountChoices = Record<string, { name: string; type: SimplefinAccou
 export const SYNCED_THROUGH = "simplefin_synced_through";
 /** Set while a year-long sync has not yet come back clean, so the year is asked for again until one does. */
 const YEAR_OWED = "simplefin_year_owed";
+/**
+ * The chosen accounts a year-long answer with no problem reported did not include, as a JSON list of account ids.
+ * Such an account never reaches the accounts table, so without this every sync would take it for a new one and ask for the year.
+ */
+const NOT_RETURNED = "simplefin_not_returned";
 /** An account whose first transaction is later than this many days after the start asked for is reported as short. */
 const SHORT_HISTORY_SLACK_DAYS = 35;
 
@@ -95,6 +100,8 @@ export type SyncResult =
       errors: string[];
       /** Accounts whose bank returned less history than was asked for, with the first day it did return. */
       shortHistory: { account: string; from: IsoDate | null }[];
+      /** Accounts in the accounts file, not marked skip, that the Bridge did not return in this answer. */
+      notReturned: string[];
     } & IngestResult);
 
 async function meta(db: Db, key: string): Promise<string | null> {
@@ -116,13 +123,25 @@ export async function syncSimplefin(
   const chosen = Object.entries(options.choices).filter(([, c]) => c.type !== "skip");
   const chosenIds = chosen.map(([id]) => accountId(id));
   const known = chosenIds.length ? await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.id, chosenIds)) : [];
+  const knownIds = new Set(known.map((k) => k.id));
+  const notReturnedBefore = new Set<string>(JSON.parse((await meta(db, NOT_RETURNED)) ?? "[]") as string[]);
   // A year is asked for whenever an account is new here: the very first sync, and the first after an account is
   // added. It stays owed until a sync comes back with no problem reported, since a problem may have cut it short.
+  // An account a clean year-long answer did not include is not new: it was asked for once and is remembered.
   // A person can also ask for the whole year again, to fill a gap an earlier sync left. What is already here is skipped.
-  const firstSync = options.wholeYear === true || known.length < chosenIds.length || chosenIds.length === 0 || (await meta(db, YEAR_OWED)) !== null;
-  const range = syncRange(options.today, await meta(db, SYNCED_THROUGH), firstSync);
+  const isNew = chosenIds.some((id) => !knownIds.has(id) && !notReturnedBefore.has(id));
+  let firstSync = options.wholeYear === true || isNew || chosenIds.length === 0 || (await meta(db, YEAR_OWED)) !== null;
+  const syncedThrough = await meta(db, SYNCED_THROUGH);
+  let range = syncRange(options.today, syncedThrough, firstSync);
 
-  const data = await fetchAll(options.access, range, options.fetch);
+  let data = await fetchAll(options.access, range, options.fetch);
+  // An account remembered as not returned has come back: its history has never been fetched, so this sync asks for the year after all.
+  if (!firstSync && data.accounts.some((a) => notReturnedBefore.has(accountId(a.id)))) {
+    firstSync = true;
+    range = syncRange(options.today, syncedThrough, true);
+    const year = await fetchAll(options.access, range, options.fetch);
+    data = { ...year, requests: data.requests + year.requests };
+  }
   // The Bridge lists every account in every answer. None at all, when accounts are already here, is not a quiet
   // week: nothing is written and the marker stays, so the next sync asks for these days again.
   if (data.accounts.length === 0 && known.length > 0) {
@@ -173,10 +192,18 @@ export async function syncSimplefin(
 
   // With a problem reported, the marker stays where it was, so the next sync asks for these days again,
   // and a year that was being asked for is asked for again.
+  const returnedIds = new Set(data.accounts.map((a) => accountId(a.id)));
+  const notReturned = chosenIds.filter((id) => !returnedIds.has(id));
   if (data.errors.length > 0) {
     if (firstSync) await db.insert(householdMeta).values({ key: YEAR_OWED, value: options.today }).onConflictDoNothing();
   } else {
     await db.delete(householdMeta).where(eq(householdMeta.key, YEAR_OWED));
+    // A clean year-long answer settles which accounts the Bridge does not return. One that was already in the accounts
+    // table has its history and is not new, so only the others are remembered.
+    if (firstSync) {
+      const remembered = JSON.stringify(notReturned.filter((id) => !knownIds.has(id)));
+      await db.insert(householdMeta).values({ key: NOT_RETURNED, value: remembered }).onConflictDoUpdate({ target: householdMeta.key, set: { value: remembered } });
+    }
     await db.insert(householdMeta).values({ key: SYNCED_THROUGH, value: options.today }).onConflictDoUpdate({ target: householdMeta.key, set: { value: options.today } });
   }
 
@@ -189,6 +216,7 @@ export async function syncSimplefin(
     skippedAccounts: data.accounts.length - included.length,
     errors: data.errors,
     shortHistory,
+    notReturned,
     ...result,
   };
 }

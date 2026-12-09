@@ -3,7 +3,7 @@ import { asc } from "drizzle-orm";
 import { openTestDb, type DbHandle } from "@/db/client";
 import { annotations, bankTransactions, corrections, rules } from "@/db/schema";
 import { FakeNamingProvider, MerchantListProvider } from "@/naming/provider";
-import { correctTransaction, listCorrections, undoCorrection, type CorrectionInput } from "@/server/corrections";
+import { correctTransaction, listCorrections, suggestPattern, undoCorrection, type CorrectionInput } from "@/server/corrections";
 import { loadLedger } from "@/server/ledger";
 import { getRecurring, setRecurringDecision } from "@/server/recurring";
 import { getDashboardConfig, saveDashboardConfig } from "@/server/settings";
@@ -237,6 +237,27 @@ describe("a visitor's view follows the database version exactly", () => {
     await undoCorrection(h.db, fromDb.correctionId, provider);
     await undoForVisitor(base, visitor, fromVisitor.correctionId, provider);
     expect(view(visitorLedger(base, visitor).transactions)).toEqual(view((await loadLedger(h.db)).transactions));
+  });
+
+  it("a rule made from the suggested pattern names the same transactions for a visitor as in the database, and undoes the same", async () => {
+    const visitor = newVisitorState("suggested", 0);
+    const provider = new FakeNamingProvider();
+    // Each description no seed rule names: card, POS, Square, deposit and fee lines.
+    const descriptions = [...new Set(base.ledger.transactions.filter((t) => t.status === "needs_review").map((t) => t.originalDescription))];
+    expect(descriptions.length).toBeGreaterThanOrEqual(4);
+    for (const description of descriptions) {
+      const pattern = suggestPattern(description);
+      const input = { transactionId: idOf(description), readableName: `Named ${pattern}`, categoryId: "shopping", rule: { pattern, match: "contains" } } as const;
+      const fromDb = await correctTransaction(h.db, input);
+      const fromVisitor = correctForVisitor(base, visitor, input);
+      expect(fromVisitor.affected, description).toBe(fromDb.affected);
+      expect(view(visitorLedger(base, visitor).transactions), description).toEqual(view((await loadLedger(h.db)).transactions));
+      expect(visitorCorrections(visitor, 1)[0]!.summary).toBe((await listCorrections(h.db, 1))[0]!.summary);
+      await undoCorrection(h.db, fromDb.correctionId, provider);
+      await undoForVisitor(base, visitor, fromVisitor.correctionId, provider);
+      expect(view(visitorLedger(base, visitor).transactions), description).toEqual(view((await loadLedger(h.db)).transactions));
+    }
+    expect(visitor.rules).toEqual([]);
   });
 
   it("a rule limited to one amount names the same transactions for a visitor as in the database, and undoes the same", async () => {
