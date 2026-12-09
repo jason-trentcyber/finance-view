@@ -219,7 +219,7 @@ export const MERCHANTS: readonly Merchant[] = [
   m("Five Below", "shopping", "FIVE BELOW #"),
   m("Michaels", "shopping", "MICHAELS STORES", "MICHAELS #"),
   m("Hobby Lobby", "shopping", "HOBBY LOBBY #"),
-  m("Joann", "shopping", "JOANN"),
+  m("Joann", "shopping", "JOANN #", "JOANN FABRIC", "JOANN FABRICS", "JOANN STORES"),
   m("Big Lots", "shopping", "BIG LOTS #"),
   m("Burlington", "shopping", "BURLINGTON STORES", "BURLINGTON COAT"),
   m("Dick's Sporting Goods", "shopping", "DICKS SPORTING", "DICK S SPORTING"),
@@ -397,7 +397,7 @@ export const MERCHANTS: readonly Merchant[] = [
  */
 const NOT_A_PURCHASE: readonly string[] = [
   // Paying something off, or moving money.
-  "PAYMENT", "PAYMENTS", "PMT", "PYMT", "PAYMNT", "AUTOPAY", "AUTO PAY", "EPAY", "EPAYMENT", "BILLPAY", "BILL PAY",
+  "PAYMENT", "PAYMENTS", "PMT", "PMTS", "PYMT", "PAYMNT", "PAYOUT", "PAYOUTS", "AUTOPAY", "AUTO PAY", "EPAY", "EPAYMENT", "BILLPAY", "BILL PAY",
   "TRANSFER", "XFER", "TRNSFR", "TFR", "ZELLE", "VENMO", "WIRE",
   "LOAN", "MORTGAGE", "MTG", "FINANCE", "FINANCIAL", "LEASE",
   "CREDIT CARD", "CREDIT CRD", "CARDMEMBER", "CARD SVCS", "CARD SERVICES", "STORE CARD", "REDCARD",

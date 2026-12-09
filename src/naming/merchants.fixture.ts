@@ -136,6 +136,10 @@ export const MERCHANT_FIXTURE: readonly FixtureRow[] = [
   unnamed("POTBELLY STOVE SUPPLY"),
   unnamed("CITY MARSHALLS OFFICE"),
   unnamed("SHELL OIL PAINTING CLASS"),
+  // Review agent on #75: money paid out to a seller, and a person's name that is also a store's.
+  unnamed("AMAZON MKTPLACE PMTS 8YT2K AMZN.COM"),
+  unnamed("AMAZON MARKETPLACE PAYOUT 4471"),
+  unnamed("JOANN SMITH CHECK 1042"),
   // ...and the same merchants with the store number, phone number or word banks put after them.
   named("TACO BELL #031234 MESA AZ", "Taco Bell", "dining"),
   named("BEST BUY 00012345 RICHFIELD MN", "Best Buy", "shopping"),
@@ -145,6 +149,7 @@ export const MERCHANT_FIXTURE: readonly FixtureRow[] = [
   named("WHOLE FOODS MARKET 10234 AUSTIN TX", "Whole Foods Market", "groceries"),
   named("AT&T WIRELESS STORE 4471 DALLAS TX", "AT&T", "utilities"),
   named("CHIPOTLE 1234 DENVER CO", "Chipotle", "dining"),
+  named("JOANN STORES #2134 HUDSON OH", "Joann", "shopping"),
 
   // ---- A delivery service and a restaurant or store in one description: always the service ----
   named("DD *DOORDASH CHIPOTLE 855-973-1040 CA", "DoorDash", "dining"),
