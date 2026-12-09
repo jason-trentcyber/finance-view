@@ -7,11 +7,14 @@
  * One real browser session records the requests the interface makes for a
  * correction with a rule, hiding a widget and dismissing a recurring charge.
  * Each simulated visitor then replays those requests under its own visitor
- * cookie and loads two pages. The server's own RSS is sampled from
+ * cookie and loads two pages, then connects an MCP client to /api/mcp, with no
+ * cookie, as an assistant would (ADR-0008), and asks three questions. The
+ * server's own RSS is sampled from
  * /api/health throughout; with --container, the container's cgroup peak is
  * read too. Exits non-zero if any request fails or memory reaches the limit.
  */
 import { execFileSync } from "node:child_process";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { chromium } from "@playwright/test";
 
 const args = new Map<string, string>();
@@ -104,7 +107,29 @@ async function main() {
   })();
 
   let failures = 0;
+  let mcpCalls = 0;
   let next = 0;
+  const QUESTIONS: [string, Record<string, unknown>][] = [
+    ["cashflow", {}],
+    ["search_transactions", { query: "cafe", page_size: 200 }],
+    ["net_worth", { interval: "daily" }],
+  ];
+  const askMcp = async () => {
+    const client = new Client({ name: "demo-load-test", version: "0" });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/mcp`)));
+      for (const [name, args] of QUESTIONS) {
+        const r = await client.callTool({ name, arguments: args });
+        mcpCalls++;
+        if (r.isError) failures++;
+      }
+    } catch (error) {
+      console.error(`MCP: ${(error as Error).message}`);
+      failures++;
+    } finally {
+      await client.close().catch(() => {});
+    }
+  };
   const started = Date.now();
   const one = async () => {
     let cookie = "";
@@ -121,6 +146,7 @@ async function main() {
       await res.text();
       if (!res.ok) failures++;
     }
+    await askMcp();
   };
   await Promise.all(
     Array.from({ length: CONCURRENCY }, async () => {
@@ -136,6 +162,7 @@ async function main() {
   const cgroup = cgroupPeakMiB();
 
   console.log(`visitors created: ${VISITORS} in ${((Date.now() - started) / 1000).toFixed(1)}s, ${CONCURRENCY} at a time`);
+  console.log(`MCP tool calls answered: ${mcpCalls}`);
   console.log(`failed requests: ${failures}`);
   console.log(`after: ${JSON.stringify(after)}`);
   console.log(`peak server RSS (sampled from /api/health): ${peakRss} MiB`);

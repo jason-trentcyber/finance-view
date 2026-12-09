@@ -1,7 +1,7 @@
 import type { DashboardConfig } from "@/config/dashboard";
 import { computeCashflow, spendingByCategory } from "@/domain/cashflow";
 import { monthKey, monthsBetween, type IsoDate } from "@/domain/dates";
-import { summarize, valuationPeriods } from "@/domain/investments";
+import { summarize, valuationPeriods, type ValuationPeriod } from "@/domain/investments";
 import { isInvestmentAccount } from "@/domain/ledger";
 import { balanceAt, computeNetWorth } from "@/domain/networth";
 import { freshness } from "@/domain/staleness";
@@ -36,10 +36,9 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
   const cashflow = computeCashflow(ledger.transactions, ledger.accounts, months, ids);
   const categories = spendingByCategory(cashflow);
 
-  const firstDay = `${months[0]}-01`;
   const investmentAccounts = accounts.filter((a) => isInvestmentAccount(a.type));
   const investments = investmentAccounts.map((a) => {
-    const periods = valuationPeriods(a.id, ledger.balances, ledger.transactions).filter((p) => p.from >= previousDay(firstDay) && monthKey(p.to) <= months.at(-1)!);
+    const periods = periodsInMonths(valuationPeriods(a.id, ledger.balances, ledger.transactions), months);
     const latest = balanceAt(ledger.balances, a.id, ledger.today);
     return { account: a, latest, summary: summarize(periods) };
   });
@@ -68,6 +67,12 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
     accountRows,
     recurring: { active: active.length, upcoming: shortlist, monthlyEquivalent, priceChanges: active.filter((r) => r.priceChange).length },
   };
+}
+
+/** The valuation periods that fall inside the months: from the day before the first month to the end of the last. */
+export function periodsInMonths(periods: readonly ValuationPeriod[], months: readonly string[]): ValuationPeriod[] {
+  const firstDay = `${months[0]}-01`;
+  return periods.filter((p) => p.from >= previousDay(firstDay) && monthKey(p.to) <= months.at(-1)!);
 }
 
 function previousDay(d: IsoDate): IsoDate {
