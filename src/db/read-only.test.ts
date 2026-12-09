@@ -109,6 +109,7 @@ describe.skipIf(!url)("check 1, Postgres: a role with SELECT only", () => {
   const database = `fv_mcp_${suffix}`;
   const reader = `fv_mcp_reader_${suffix}`;
   const writer = `fv_mcp_writer_${suffix}`;
+  const columnWriter = `fv_mcp_colwriter_${suffix}`;
   const admin = url ? postgres(url, { max: 1, onnotice: () => {} }) : null!;
   const asRole = (role: string) => {
     const u = new URL(url!);
@@ -134,6 +135,11 @@ describe.skipIf(!url)("check 1, Postgres: a role with SELECT only", () => {
       grant connect on database ${database} to ${writer};
       grant usage on schema public to ${writer};
       grant select, insert on all tables in schema public to ${writer};
+      create role ${columnWriter} login password 'read-only-test';
+      grant connect on database ${database} to ${columnWriter};
+      grant usage on schema public to ${columnWriter};
+      grant select on all tables in schema public to ${columnWriter};
+      grant update (readable_name) on annotations to ${columnWriter};
     `);
     await db.end();
   });
@@ -141,6 +147,7 @@ describe.skipIf(!url)("check 1, Postgres: a role with SELECT only", () => {
     await admin.unsafe(`drop database if exists ${database} with (force)`);
     await admin.unsafe(`drop role if exists ${reader}`);
     await admin.unsafe(`drop role if exists ${writer}`);
+    await admin.unsafe(`drop role if exists ${columnWriter}`);
     await admin.end();
   });
 
@@ -163,6 +170,8 @@ describe.skipIf(!url)("check 1, Postgres: a role with SELECT only", () => {
 
   it("refuses to open as a role that can write", async () => {
     await expect(openReadOnlyPostgres(asRole(writer))).rejects.toThrow(/can write to \d+ table/);
+    // A write grant on one column is a write grant.
+    await expect(openReadOnlyPostgres(asRole(columnWriter))).rejects.toThrow(/can write to 1 table/);
     const u = new URL(url!);
     u.pathname = `/${database}`;
     await expect(openReadOnlyPostgres(u.toString())).rejects.toThrow(DatabaseSafetyError);

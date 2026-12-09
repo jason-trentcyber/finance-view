@@ -56,7 +56,7 @@ async function assertCannotWrite(query: (text: string) => Promise<Record<string,
   const writable = await query(
     `select c.oid::regclass::text as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%'
-        and ((c.relkind in ('r', 'p', 'v', 'm', 'f') and has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE'))
+        and ((c.relkind in ('r', 'p', 'v', 'm', 'f') and (has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE') or has_any_column_privilege(c.oid, 'INSERT, UPDATE')))
           or (c.relkind = 'S' and has_sequence_privilege(c.oid, 'UPDATE')))`,
   );
   if (writable.length) throw new DatabaseSafetyError(`The MCP connection's role can write to ${writable.length} table(s). Use a role granted SELECT only.`);

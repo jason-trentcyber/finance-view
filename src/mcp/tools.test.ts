@@ -183,17 +183,28 @@ describe("check 3: a transfer and a card payment are not spending", () => {
     Object.assign(into, { transferKind: "transfer", transferWith: out.id });
     Object.assign(pay, { transferKind: "card_payment", transferWith: paid.id });
     Object.assign(paid, { transferKind: "card_payment", transferWith: pay.id });
+    const contributed = tx("checking", "2026-06-03", -800_00, { categoryId: "investment-contribution" });
+    const arrived = tx("brokerage", "2026-06-04", 800_00, { categoryId: "investment-contribution" });
+    Object.assign(contributed, { transferKind: "contribution", transferWith: arrived.id });
+    Object.assign(arrived, { transferKind: "contribution", transferWith: contributed.id });
     const ledger = {
       today: "2026-06-30",
-      accounts: [acct("checking", "checking", "asset"), acct("savings", "savings", "asset"), acct("card", "credit_card", "liability")],
+      accounts: [acct("checking", "checking", "asset"), acct("savings", "savings", "asset"), acct("card", "credit_card", "liability"), acct("brokerage", "brokerage", "asset")],
       transactions: [
         tx("card", "2026-06-10", -75_00, { readableName: "Grocer", categoryId: "groceries" }),
         out,
         into,
         pay,
         paid,
+        contributed,
+        arrived,
+        // Not linked to another side, but named by category: each counts in its own bucket.
+        tx("savings", "2026-06-12", -100_00, { categoryId: "transfer" }),
+        tx("checking", "2026-06-14", -40_00, { categoryId: "card-payment" }),
+        tx("checking", "2026-06-16", -300_00, { categoryId: "investment-contribution" }),
+        // An unlinked move with no category: it is not known to be a transfer, so it counts as spending by its direction until named.
+        tx("checking", "2026-06-18", -60_00),
         tx("checking", "2026-06-28", 3000_00, { readableName: "Payroll", categoryId: "salary" }),
-        // An unlinked move with no category: it is not known to be a transfer, so it counts by direction until named.
       ],
       balances: [],
       holdings: [],
@@ -201,13 +212,16 @@ describe("check 3: a transfer and a card payment are not spending", () => {
     const c = await connect(ledgerSource(ledger));
     const r = await c.call("cashflow", { from: "2026-06", to: "2026-06" });
     const june = rows(r.months)[0]!;
-    expect([june.income_cents, june.spending_cents, june.net_cents]).toEqual([3000_00, 75_00, 2925_00]);
-    expect(june.spending_by_category).toEqual([{ category_id: "groceries", category: "Groceries", cents: 75_00 }]);
-    expect(june.moved_between_own_accounts).toEqual({ transfers_cents: 200_00, card_payments_cents: 75_00, investment_contributions_cents: 0 });
+    expect([june.income_cents, june.spending_cents, june.net_cents]).toEqual([3000_00, 135_00, 2865_00]);
+    expect(june.spending_by_category).toEqual([
+      { category_id: "groceries", category: "Groceries", cents: 75_00 },
+      { category_id: "uncategorized", category: "Uncategorized", cents: 60_00 },
+    ]);
+    expect(june.moved_between_own_accounts).toEqual({ transfers_cents: 300_00, card_payments_cents: 115_00, investment_contributions_cents: 1100_00 });
     // Filtered to checking alone, the other sides are gone but the moves still are not spending.
     const alone = rows((await c.call("cashflow", { from: "2026-06", to: "2026-06", account_ids: ["checking"] })).months)[0]!;
-    expect([alone.income_cents, alone.spending_cents]).toEqual([3000_00, 0]);
-    expect(alone.moved_between_own_accounts).toEqual({ transfers_cents: 200_00, card_payments_cents: 75_00, investment_contributions_cents: 0 });
+    expect([alone.income_cents, alone.spending_cents]).toEqual([3000_00, 60_00]);
+    expect(alone.moved_between_own_accounts).toEqual({ transfers_cents: 200_00, card_payments_cents: 115_00, investment_contributions_cents: 1100_00 });
     const searched = rows((await c.call("search_transactions", { query: "INVENTED", from: "2026-06-20", to: "2026-06-20" })).transactions);
     expect(searched.map((t) => t.counted_as)).toEqual(["not counted: moved between own accounts", "not counted: moved between own accounts"]);
     await c.close();
@@ -218,11 +232,13 @@ describe("check 3: a transfer and a card payment are not spending", () => {
     const inMonth = base.ledger.transactions.filter((t) => monthKey(t.postedOn) === month);
     const cardPayments = inMonth.filter((t) => t.transferKind === "card_payment" && t.amountCents < 0);
     const transfers = inMonth.filter((t) => t.transferKind === "transfer" && t.amountCents < 0);
+    const contributions = inMonth.filter((t) => t.transferKind === "contribution" && t.amountCents < 0);
     expect(cardPayments.length).toBeGreaterThan(0);
     expect(transfers.length).toBeGreaterThan(0);
+    expect(contributions.length).toBeGreaterThan(0);
     const r = rows((await mcp.call("cashflow", { from: month, to: month })).months)[0]!;
     const sum = (xs: LedgerTransaction[]) => xs.reduce((s, t) => s - t.amountCents, 0);
-    expect(r.moved_between_own_accounts).toMatchObject({ card_payments_cents: sum(cardPayments), transfers_cents: sum(transfers) });
+    expect(r.moved_between_own_accounts).toEqual({ card_payments_cents: sum(cardPayments), transfers_cents: sum(transfers), investment_contributions_cents: sum(contributions) });
     expect(r.spending_by_category).not.toContainEqual(expect.objectContaining({ category_id: "card-payment" }));
     expect(r.spending_by_category).not.toContainEqual(expect.objectContaining({ category_id: "transfer" }));
   });
