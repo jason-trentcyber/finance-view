@@ -1,6 +1,6 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { accounts, annotations, balances, bankTransactions, holdings, householdMeta, securities, transferExclusions, transferLinks } from "@/db/schema";
+import { accounts, annotations, balanceClasses, balances, bankTransactions, holdings, householdMeta, securities, transferExclusions, transferLinks } from "@/db/schema";
 import type { IsoDate } from "@/domain/dates";
 import type { LedgerAccount, LedgerBalance, LedgerHolding, LedgerTransaction } from "@/domain/ledger";
 
@@ -71,12 +71,35 @@ export async function loadTransactions(db: Db): Promise<LedgerTransaction[]> {
   return rows.map((r) => ({ ...r, ...(sides.get(r.id) ?? { transferKind: null, transferWith: null }), notTransferWith: not.get(r.id)?.sort((a, b) => a - b) ?? NONE }));
 }
 
+/**
+ * Recorded balances, each with the sign its account's current class expects. A statement balance stored while
+ * the account had the other class (see `balance_classes`) is read with its sign turned; the stored row is not changed.
+ */
+export async function loadBalances(db: Db): Promise<LedgerBalance[]> {
+  const rows = await db
+    .select({
+      accountId: balances.accountId,
+      asOf: balances.asOf,
+      balanceCents: balances.balanceCents,
+      source: balances.source,
+      storedAs: balanceClasses.class,
+      accountClass: accounts.class,
+    })
+    .from(balances)
+    .innerJoin(accounts, eq(accounts.id, balances.accountId))
+    .leftJoin(balanceClasses, and(eq(balanceClasses.accountId, balances.accountId), eq(balanceClasses.asOf, balances.asOf)));
+  return rows.map(({ storedAs, accountClass, ...b }) => {
+    const turned = b.source === "statement" && storedAs !== null && storedAs !== accountClass && b.balanceCents !== 0;
+    return turned ? { ...b, balanceCents: -b.balanceCents } : b;
+  });
+}
+
 export async function loadLedger(db: Db): Promise<Ledger> {
   const [today, accts, txs, bals, hold] = await Promise.all([
     getToday(db),
     loadAccounts(db),
     loadTransactions(db),
-    db.select({ accountId: balances.accountId, asOf: balances.asOf, balanceCents: balances.balanceCents, source: balances.source }).from(balances),
+    loadBalances(db),
     db
       .select({
         accountId: holdings.accountId,
