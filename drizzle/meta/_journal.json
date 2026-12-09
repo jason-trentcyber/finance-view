@@ -36,6 +36,13 @@
       "when": 1796655214404,
       "tag": "0004_account_history_through",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796831712155,
+      "tag": "0005_balance_classes",
+      "breakpoints": true
     }
   ]
 }
