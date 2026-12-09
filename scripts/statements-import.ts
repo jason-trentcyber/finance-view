@@ -68,7 +68,12 @@ async function main() {
     console.log("Files:");
     for (const f of plan.files) {
       const what = `${f.transactions} transaction(s), ${f.from} to ${f.to}${f.ending ? `, account ending ${f.ending}` : ""}`;
-      console.log(`  ${f.name}: ${what}\n    -> ${f.accountId ? `${label.get(f.accountId)}, ${f.shared} transaction(s) in common with what is synced` : "NO ACCOUNT FOUND"}`);
+      const where = f.accountId
+        ? `${label.get(f.accountId)}, ${f.shared} transaction(s) in common with what is synced`
+        : f.reversed
+          ? `AMOUNTS REVERSED: matches ${label.get(f.reversed.accountId)} only with every sign turned (${f.reversed.shared} transaction(s) in common that way); not placed, and --map onto it is refused`
+          : "NO ACCOUNT FOUND";
+      console.log(`  ${f.name}: ${what}\n    -> ${where}`);
     }
     for (const u of unread) console.log(`  NOT READ  ${u}`);
     console.log("Accounts rebuilt from files:");
@@ -83,11 +88,14 @@ async function main() {
     const missing = plan.files.filter((f) => !f.accountId);
     const sum = (pick: (a: (typeof plan.accounts)[number]) => number) => plan.accounts.reduce((n, a) => n + pick(a), 0);
     console.log(
-      `TOTAL: ${plan.files.length} file(s) read, ${missing.length} without an account, ${unread.length} not read; ${plan.accounts.length} account(s) rebuilt, ${plan.untouched.length} carried over; ` +
+      `TOTAL: ${plan.files.length} file(s) read, ${missing.length} without an account (${missing.filter((f) => f.reversed).length} with amounts reversed), ${unread.length} not read; ${plan.accounts.length} account(s) rebuilt, ${plan.untouched.length} carried over; ` +
         `${plan.transactions.length} transaction(s) in the rebuilt history (${sum((a) => a.fromFiles)} from files); ` +
         `left out: ${sum((a) => a.onlyInSync)} only in the sync, ${sum((a) => a.onlyInFiles)} not synced yet`,
     );
-    if (missing.length) {
+    if (missing.some((f) => f.reversed)) {
+      console.log("A file with its amounts reversed cannot be imported yet: whether its signs may be turned is the maintainer's decision. Move it out of the folder to rebuild without it.");
+    }
+    if (missing.some((f) => !f.reversed)) {
       console.log("To place a file, run this again adding --map <file>=<id> for each, with an id from this list:");
       for (const [id, text] of label) console.log(`  ${id}  ${text}`);
     }
