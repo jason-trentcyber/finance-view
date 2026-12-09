@@ -118,8 +118,8 @@ async function main() {
     const client = new Client({ name: "demo-load-test", version: "0" });
     try {
       await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/mcp`)));
-      for (const [name, args] of QUESTIONS) {
-        const r = await client.callTool({ name, arguments: args });
+      for (const [name, toolArgs] of QUESTIONS) {
+        const r = await client.callTool({ name, arguments: toolArgs });
         mcpCalls++;
         if (r.isError) failures++;
       }
