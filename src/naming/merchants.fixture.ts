@@ -140,6 +140,22 @@ export const MERCHANT_FIXTURE: readonly FixtureRow[] = [
   unnamed("AMAZON MKTPLACE PMTS 8YT2K AMZN.COM"),
   unnamed("AMAZON MARKETPLACE PAYOUT 4471"),
   unnamed("JOANN SMITH CHECK 1042"),
+  // Review agent on #75, second round: longer names of ordinary words, followed by a word that starts something else.
+  unnamed("AMERICAN AIR CONDITIONING SVC"),
+  unnamed("UNITED AIR CONDITIONING"),
+  unnamed("SOUTHWEST AIR CONDITIONING HEATING"),
+  unnamed("ALASKA AIR FILTERS SUPPLY"),
+  unnamed("HAWAIIAN AIR PLANTS NURSERY"),
+  unnamed("NATIONAL CAR WASH"),
+  unnamed("ALAMO CAR WASH SAN ANTONIO TX"),
+  unnamed("ENTERPRISE RENT ROLL SOFTWARE"),
+  unnamed("BUDGET RENT ASSISTANCE FUND"),
+  unnamed("ASIAN NOODLES CO"),
+  unnamed("ONE MEDICAL SUPPLY CO"),
+  unnamed("BEST WESTERN WEAR"),
+  unnamed("SAVE A LOT FURNITURE"),
+  unnamed("OLIVE GARDEN CENTER"),
+  unnamed("ACADEMY SPORTS CAMP"),
   // ...and the same merchants with the store number, phone number or word banks put after them.
   named("TACO BELL #031234 MESA AZ", "Taco Bell", "dining"),
   named("BEST BUY 00012345 RICHFIELD MN", "Best Buy", "shopping"),
@@ -150,6 +166,10 @@ export const MERCHANT_FIXTURE: readonly FixtureRow[] = [
   named("AT&T WIRELESS STORE 4471 DALLAS TX", "AT&T", "utilities"),
   named("CHIPOTLE 1234 DENVER CO", "Chipotle", "dining"),
   named("JOANN STORES #2134 HUDSON OH", "Joann", "shopping"),
+  named("AMERICAN AIR0012345678901 FORT WORTH TX", "American Airlines", "travel"),
+  named("NATIONAL CAR RENTAL 0412 DENVER CO", "National Car Rental", "travel"),
+  named("ENTERPRISE RENT-A-CAR 0412 ST LOUIS MO", "Enterprise Rent-A-Car", "travel"),
+  named("OLIVE GARDEN 1234 ORLANDO FL", "Olive Garden", "dining"),
 
   // ---- A delivery service and a restaurant or store in one description: always the service ----
   named("DD *DOORDASH CHIPOTLE 855-973-1040 CA", "DoorDash", "dining"),
