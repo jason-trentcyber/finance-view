@@ -1,12 +1,12 @@
 import type { DashboardConfig } from "@/config/dashboard";
 import { computeCashflow, spendingByCategory } from "@/domain/cashflow";
 import { monthKey, monthsBetween, type IsoDate } from "@/domain/dates";
-import { summarize, valuationPeriods } from "@/domain/investments";
+import { summarize, valuationPeriods, type ValuationPeriod } from "@/domain/investments";
 import { isInvestmentAccount } from "@/domain/ledger";
 import { balanceAt, computeNetWorth } from "@/domain/networth";
 import { freshness } from "@/domain/staleness";
 import type { Ledger } from "./ledger";
-import type { RecurringWithDecision } from "./recurring";
+import { monthlyEquivalent, recurringGroup, type RecurringWithDecision } from "./recurring";
 
 /** Every month the household has data for, oldest first. */
 export function dataMonths(ledger: Ledger): string[] {
@@ -36,19 +36,17 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
   const cashflow = computeCashflow(ledger.transactions, ledger.accounts, months, ids);
   const categories = spendingByCategory(cashflow);
 
-  const firstDay = `${months[0]}-01`;
   const investmentAccounts = accounts.filter((a) => isInvestmentAccount(a.type));
   const investments = investmentAccounts.map((a) => {
-    const periods = valuationPeriods(a.id, ledger.balances, ledger.transactions).filter((p) => p.from >= previousDay(firstDay) && monthKey(p.to) <= months.at(-1)!);
+    const periods = periodsInMonths(valuationPeriods(a.id, ledger.balances, ledger.transactions), months);
     const latest = balanceAt(ledger.balances, a.id, ledger.today);
     return { account: a, latest, summary: summarize(periods) };
   });
 
   const accountRows = accounts.map((a) => ({ account: a, latest: balanceAt(ledger.balances, a.id, ledger.today), freshness: freshness(a, ledger.today), inNetWorth: !notInNetWorth.has(a.id) }));
 
-  const active = recurring.filter((r) => r.status === "active" && r.decision !== "dismissed");
+  const active = recurringGroup(recurring, "active");
   const upcoming = [...active].filter((r) => r.nextExpected).sort((a, b) => (a.nextExpected! < b.nextExpected! ? -1 : 1));
-  const monthlyEquivalent = active.reduce((s, r) => s + (r.cadence === "monthly" ? r.lastAmountCents : Math.round(r.lastAmountCents / 12)), 0);
 
   // The dashboard's short list: the charges that changed price, then the ones due next, at most five, in date order.
   const changed = upcoming.filter((r) => r.priceChange).slice(0, 2);
@@ -66,8 +64,14 @@ export function buildDashboard(ledger: Ledger, config: DashboardConfig, recurrin
     categories,
     investments,
     accountRows,
-    recurring: { active: active.length, upcoming: shortlist, monthlyEquivalent, priceChanges: active.filter((r) => r.priceChange).length },
+    recurring: { active: active.length, upcoming: shortlist, monthlyEquivalent: monthlyEquivalent(active), priceChanges: active.filter((r) => r.priceChange).length },
   };
+}
+
+/** The valuation periods that fall inside the months: from the day before the first month to the end of the last. */
+export function periodsInMonths(periods: readonly ValuationPeriod[], months: readonly string[]): ValuationPeriod[] {
+  const firstDay = `${months[0]}-01`;
+  return periods.filter((p) => p.from >= previousDay(firstDay) && monthKey(p.to) <= months.at(-1)!);
 }
 
 function previousDay(d: IsoDate): IsoDate {

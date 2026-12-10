@@ -43,20 +43,25 @@ export function computeNetWorth(
   months: readonly string[],
   today: IsoDate,
 ): NetWorthPoint[] {
-  return months.map((month) => {
-    const date = minDate(monthEnd(month), today);
-    const point: NetWorthPoint = { month, date, assetsCents: 0, liabilitiesCents: 0, netCents: 0, accounts: [], missing: [] };
-    for (const account of accounts) {
-      const b = balanceAt(balances, account.id, date);
-      if (!b) {
-        point.missing.push(account.id);
-        continue;
-      }
-      point.accounts.push({ accountId: account.id, balanceCents: b.balanceCents, asOf: b.asOf, source: b.source, stale: b.asOf < monthStart(month) });
-      if (account.class === "asset") point.assetsCents += b.balanceCents;
-      else point.liabilitiesCents += b.balanceCents;
+  return months.map((month) => netWorthOn(accounts, balances, minDate(monthEnd(month), today), month));
+}
+
+/**
+ * Net worth on one date, labelled with `month`. A balance recorded before that
+ * month began is carried forward and marked stale.
+ */
+export function netWorthOn(accounts: readonly LedgerAccount[], balances: readonly LedgerBalance[], date: IsoDate, month: string = date.slice(0, 7)): NetWorthPoint {
+  const point: NetWorthPoint = { month, date, assetsCents: 0, liabilitiesCents: 0, netCents: 0, accounts: [], missing: [] };
+  for (const account of accounts) {
+    const b = balanceAt(balances, account.id, date);
+    if (!b) {
+      point.missing.push(account.id);
+      continue;
     }
-    point.netCents = point.assetsCents - point.liabilitiesCents;
-    return point;
-  });
+    point.accounts.push({ accountId: account.id, balanceCents: b.balanceCents, asOf: b.asOf, source: b.source, stale: b.asOf < monthStart(month) });
+    if (account.class === "asset") point.assetsCents += b.balanceCents;
+    else point.liabilitiesCents += b.balanceCents;
+  }
+  point.netCents = point.assetsCents - point.liabilitiesCents;
+  return point;
 }

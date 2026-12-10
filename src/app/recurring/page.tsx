@@ -5,7 +5,7 @@ import { categoryName } from "@/domain/categories";
 import { formatDate } from "@/domain/dates";
 import { money } from "@/lib/format";
 import { getHousehold } from "@/server/household";
-import type { RecurringWithDecision } from "@/server/recurring";
+import { recurringGroup, type RecurringWithDecision } from "@/server/recurring";
 
 function Row({ r }: { r: RecurringWithDecision }) {
   const amounts = r.occurrences.map((o) => o.amountCents);
@@ -47,9 +47,9 @@ export default async function RecurringPage() {
   const household = await getHousehold();
   const ledger = await household.ledger();
   const all = await household.recurring(ledger);
-  const active = all.filter((r) => r.status === "active" && r.decision !== "dismissed");
-  const stopped = all.filter((r) => r.status === "stopped" && r.decision !== "dismissed");
-  const dismissed = all.filter((r) => r.decision === "dismissed");
+  const active = recurringGroup(all, "active");
+  const stopped = recurringGroup(all, "stopped");
+  const dismissed = recurringGroup(all, "dismissed");
   return (
     <>
       <PageHeader title="Recurring charges" />

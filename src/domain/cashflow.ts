@@ -115,3 +115,38 @@ export function spendingByCategory(months: readonly CashflowMonth[]): { category
     .filter((x) => x.cents !== 0)
     .sort((a, b) => b.cents - a.cents);
 }
+
+export interface MovedBetweenOwnAccounts {
+  transfersCents: number;
+  cardPaymentsCents: number;
+  contributionsCents: number;
+}
+
+/**
+ * Money that left a cash account for another of the household's own accounts
+ * in each month: the transactions `treat` leaves out of cashflow as transfers,
+ * counted once, on the side where the money went out. Reported beside income
+ * and spending so a person can see it was not counted as either.
+ */
+export function movedBetweenOwnAccounts(
+  transactions: readonly LedgerTransaction[],
+  accounts: readonly LedgerAccount[],
+  months: readonly string[],
+  accountIds?: readonly string[] | null,
+): Map<string, MovedBetweenOwnAccounts> {
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const allowed = accountIds ? new Set(accountIds) : null;
+  const out = new Map<string, MovedBetweenOwnAccounts>(months.map((m) => [m, { transfersCents: 0, cardPaymentsCents: 0, contributionsCents: 0 }]));
+  for (const tx of transactions) {
+    const month = out.get(monthKey(tx.postedOn));
+    const account = byId.get(tx.accountId);
+    if (!month || !account || tx.amountCents >= 0 || (allowed && !allowed.has(tx.accountId))) continue;
+    const t = treat(tx, account);
+    if (t.kind !== "excluded" || t.reason !== "transfer") continue;
+    const kind = tx.transferKind ?? (tx.categoryId === "card-payment" ? "card_payment" : tx.categoryId === "investment-contribution" ? "contribution" : "transfer");
+    if (kind === "card_payment") month.cardPaymentsCents -= tx.amountCents;
+    else if (kind === "contribution") month.contributionsCents -= tx.amountCents;
+    else month.transfersCents -= tx.amountCents;
+  }
+  return out;
+}

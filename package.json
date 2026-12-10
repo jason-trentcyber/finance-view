@@ -18,12 +18,14 @@
     "db:reset": "tsx scripts/setup-db.ts --reset",
     "sync": "tsx scripts/simplefin-sync.ts",
     "simplefin:claim": "tsx scripts/simplefin-claim.ts",
-    "import:statements": "tsx scripts/statements-import.ts"
+    "import:statements": "tsx scripts/statements-import.ts",
+    "mcp": "tsx scripts/mcp-stdio.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/dm-serif-display": "^5.3.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
@@ -42,6 +44,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "^3.3.7",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.20.7",

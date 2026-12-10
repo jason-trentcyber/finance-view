@@ -39,6 +39,8 @@ type LinkSide = Readonly<{ transferKind: NonNullable<LedgerTransaction["transfer
 
 /** The synthetic household as every visitor first sees it. Loaded once and never changed. */
 export interface BaseSnapshot {
+  /** The marker the snapshot file carries. Only "synthetic" is ever loaded. */
+  dataset: "synthetic";
   ledger: Ledger;
   byId: ReadonlyMap<number, LedgerTransaction>;
   annotations: ReadonlyMap<number, Annotation>;
@@ -144,6 +146,7 @@ export function snapshotFromFile(file: SnapshotFile): BaseSnapshot {
   if (file.dataset !== "synthetic") throw new DatabaseSafetyError("The demo snapshot is not marked as the synthetic household.");
   const ledger = deepFreeze(file.ledger);
   return {
+    dataset: file.dataset,
     ledger,
     byId: new Map(ledger.transactions.map((t) => [t.id, t])),
     annotations: new Map(file.annotations.map(([id, a]) => [id, Object.freeze({ ...a })])),
