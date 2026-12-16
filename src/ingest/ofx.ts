@@ -14,7 +14,7 @@ import { parseCents, SimplefinError } from "./simplefin";
 export class OfxError extends Error {}
 
 export interface OfxTransaction {
-  /** The bank's own id for the transaction, unique within the account. */
+  /** The bank's own id for the transaction. Unique within the account, except where the bank gives a fee its purchase's id: see `ofxKey`. */
   fitId: string;
   postedOn: IsoDate;
   amountCents: number;
@@ -151,8 +151,6 @@ export function parseOfx(text: string): OfxStatement {
     if (!fitId) throw new OfxError(`${where} has no id.`);
     if (!posted) throw new OfxError(`${where} has no date.`);
     if (!amount) throw new OfxError(`${where} has no amount.`);
-    if (seen.has(fitId)) throw new OfxError(`${where} repeats the id of an earlier one.`);
-    seen.add(fitId);
     let amountCents: number;
     try {
       amountCents = parseCents(amount);
@@ -160,12 +158,25 @@ export function parseOfx(text: string): OfxStatement {
       if (error instanceof SimplefinError) throw new OfxError(`${where} has an amount that cannot be read.`);
       throw error;
     }
+    // Some card issuers give a fee the id of the purchase it was charged on: the same id with another amount is
+    // another transaction. The same id with the same amount cannot be told from a row held twice, so it is not guessed at.
+    const key = ofxKey({ fitId, amountCents });
+    if (seen.has(key)) throw new OfxError(`${where} repeats the id of an earlier one.`);
+    seen.add(key);
     // The memo is the fuller of the two; the name is the same text cut shorter.
     const description = field(block, "MEMO") ?? field(block, "NAME") ?? "";
     transactions.push({ fitId, postedOn: dateOfOfx(posted, where), amountCents, description });
   });
   if (transactions.length === 0) throw new OfxError("This file has no transactions in it.");
   return { accountNumber: field(text, "ACCTID"), transactions };
+}
+
+/**
+ * What makes a statement-file transaction itself, in every file that holds it: the bank's id and the amount.
+ * It depends on nothing else in the file, so a purchase downloaded before its fee posted and again after is one transaction.
+ */
+export function ofxKey(t: Pick<OfxTransaction, "fitId" | "amountCents">): string {
+  return `${t.fitId}~${t.amountCents}`;
 }
 
 /** The id a statement-file transaction is stored under. It cannot collide with an aggregator's id for the same account. */

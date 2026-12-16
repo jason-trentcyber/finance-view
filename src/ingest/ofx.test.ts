@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeOfx, OfxError, parseOfx } from "./ofx";
+import { decodeOfx, OfxError, ofxKey, parseOfx } from "./ofx";
 
 // Everything here is invented: the institution, the account number and every transaction.
 const tx = (fitId: string, posted: string, amount: string, name: string, memo?: string) =>
@@ -68,6 +68,18 @@ describe("reading an OFX file", () => {
     const xml = file([RENT, PAY]).replace(/^(\s*<([A-Z]+)>)([^<\n]+)$/gm, "$1$3</$2>");
     expect(xml).toContain("<TRNAMT>-700.00</TRNAMT>");
     expect(parseOfx(xml).transactions).toEqual(parseOfx(file([RENT, PAY])).transactions);
+  });
+
+  it("keeps a fee that carries the id of the purchase it was charged on, and reads the purchase the same with or without it", () => {
+    const purchase = tx("2026051100042", "20260511", "-120.00", "INVENTED HOTEL LISBON");
+    const fee = tx("2026051100042", "20260511", "-3.60", "FOREIGN TRANSACTION FEE");
+    const bought = { fitId: "2026051100042", postedOn: "2026-05-11", amountCents: -120_00, description: "INVENTED HOTEL LISBON" };
+    expect(parseOfx(file([purchase, fee])).transactions).toEqual([bought, { fitId: "2026051100042", postedOn: "2026-05-11", amountCents: -3_60, description: "FOREIGN TRANSACTION FEE" }]);
+    // What identifies the purchase does not depend on what else the file holds.
+    expect(parseOfx(file([purchase, PAY])).transactions[0]).toEqual(bought);
+    expect(ofxKey(parseOfx(file([fee, purchase])).transactions[1]!)).toBe(ofxKey(bought));
+    // Same id and same amount is still a repeated row, not a second payment.
+    expect(() => parseOfx(file([purchase, fee, purchase]))).toThrow("Transaction 3 in the file repeats the id");
   });
 
   it("stops at anything it cannot read instead of importing part of a statement", () => {

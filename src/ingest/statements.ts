@@ -5,7 +5,7 @@ import { accounts, balanceClasses, balances, bankTransactions, dashboardSettings
 import { addDays, type IsoDate } from "@/domain/dates";
 import type { NamingProvider } from "@/naming/provider";
 import { ingest, type IngestionBatch, type IngestResult } from "./ingest";
-import { decodeOfx, OfxError, ofxExternalId, parseOfx, type OfxStatement, type OfxTransaction } from "./ofx";
+import { decodeOfx, OfxError, ofxExternalId, ofxKey, parseOfx, type OfxStatement, type OfxTransaction } from "./ofx";
 import { SYNCED_THROUGH } from "./simplefin-sync";
 
 /**
@@ -197,8 +197,13 @@ export async function planRebuild(db: Db, files: readonly StatementFile[], overr
     }
     // Several files for one account are one history: a transaction two of them hold is taken once.
     const merged = new Map<string, OfxTransaction>();
-    for (const p of mine) for (const t of files.find((f) => f.name === p.name)!.statement.transactions) merged.set(t.fitId, t);
+    for (const p of mine) for (const t of files.find((f) => f.name === p.name)!.statement.transactions) merged.set(ofxKey(t), t);
     const fromFile = [...merged.values()];
+    // A bank id that several transactions of this history share is stored with the amount as well. Which ids those
+    // are is read from all the account's files together, never from one, so it does not depend on which download held what.
+    const uses = new Map<string, number>();
+    for (const t of fromFile) uses.set(t.fitId, (uses.get(t.fitId) ?? 0) + 1);
+    const storedId = (t: OfxTransaction) => ofxExternalId(uses.get(t.fitId)! > 1 ? ofxKey(t) : t.fitId);
     const last = fromFile.map((t) => t.postedOn).sort().at(-1)!;
     const through = settled && settled < last ? settled : last;
     const pairs = pairUp(fromFile, synced);
@@ -218,7 +223,7 @@ export async function planRebuild(db: Db, files: readonly StatementFile[], overr
       } else if (twin === undefined) onlyInFiles++;
     });
     const stay = synced.filter((s) => s.postedOn > through);
-    transactions.push(...kept.map((t) => ({ accountId: id, externalId: ofxExternalId(t.fitId), postedOn: t.postedOn, amountCents: t.amountCents, description: t.description, balanceCents: null })), ...stay);
+    transactions.push(...kept.map((t) => ({ accountId: id, externalId: storedId(t), postedOn: t.postedOn, amountCents: t.amountCents, description: t.description, balanceCents: null })), ...stay);
     accountPlans.push({
       accountId: id,
       files: mine.map((p) => p.name),
