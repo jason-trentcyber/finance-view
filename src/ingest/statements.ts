@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { hasAnyData, isMarkedSynthetic } from "@/db/safety";
-import { accounts, balanceClasses, balances, bankTransactions, dashboardSettings, holdings, householdMeta, recurringDecisions, rules, securities } from "@/db/schema";
+import { accounts, balanceClasses, balances, bankTransactions, budgets, dashboardSettings, holdings, householdMeta, recurringDecisions, rules, securities } from "@/db/schema";
 import { addDays, type IsoDate } from "@/domain/dates";
 import type { NamingProvider } from "@/naming/provider";
 import { ingest, type IngestionBatch, type IngestResult } from "./ingest";
@@ -264,6 +264,7 @@ export async function rebuild(from: Db, into: Db, plan: RebuildPlan, provider: N
   await copy(await from.select().from(rules).orderBy(rules.id), (c) => into.insert(rules).values(c.map((r) => ({ ...r, id: undefined }))));
   await copy(await from.select().from(dashboardSettings), (c) => into.insert(dashboardSettings).values(c));
   await copy(await from.select().from(recurringDecisions), (c) => into.insert(recurringDecisions).values(c));
+  await copy(await from.select().from(budgets), (c) => into.insert(budgets).values(c));
   await copy(await from.select().from(householdMeta), (c) => into.insert(householdMeta).values(c));
   return ingest(into, { transactions: plan.transactions }, provider);
 }

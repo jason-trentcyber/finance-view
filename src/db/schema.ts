@@ -252,6 +252,21 @@ export const recurringDecisions = pgTable("recurring_decisions", {
   decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * What the household means to spend on a category in a month (#87). One row per
+ * category that has an amount; a category with no row has no budget, which is
+ * not the same as a budget of zero.
+ */
+export const budgets = pgTable(
+  "budgets",
+  {
+    categoryId: text("category_id").primaryKey(),
+    monthlyCents: integer("monthly_cents").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("budgets_monthly_ck", sql`${t.monthlyCents} > 0`)],
+);
+
 /** Dashboard configuration: one row per household. */
 export const dashboardSettings = pgTable("dashboard_settings", {
   id: integer("id").primaryKey(),

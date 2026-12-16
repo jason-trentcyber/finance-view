@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { openTestDb, type DbHandle } from "@/db/client";
-import { accounts, annotations, balances, bankTransactions, dashboardSettings, householdMeta, rules } from "@/db/schema";
+import { accounts, annotations, balances, bankTransactions, budgets, dashboardSettings, householdMeta, rules } from "@/db/schema";
 import { FakeNamingProvider } from "@/naming/provider";
 import { seedSynthetic } from "@/synthetic/seed";
 import { ingest } from "./ingest";
@@ -100,6 +100,7 @@ describe("rebuilding history from statement files", () => {
     await old.db.insert(householdMeta).values({ key: SYNCED_THROUGH, value: "2026-06-30" });
     await old.db.insert(balances).values({ accountId: CHECKING, asOf: "2026-06-30", balanceCents: 2450_10, source: "statement" });
     await old.db.insert(dashboardSettings).values({ id: 1, widgets: [], filter: { notInNetWorth: [SAVINGS] } });
+    await old.db.insert(budgets).values({ categoryId: "groceries", monthlyCents: 412_00 });
     await old.db.insert(rules).values({ pattern: "ACH INVENTED LANDLORD", match: "contains", readableName: "Rent", categoryId: "home", origin: "user", amountCents: -700_00 });
     await ingest(
       old.db,
@@ -182,6 +183,7 @@ describe("rebuilding history from statement files", () => {
     ]);
     expect(await fresh.db.select({ pattern: rules.pattern, amountCents: rules.amountCents, origin: rules.origin }).from(rules)).toEqual([{ pattern: "ACH INVENTED LANDLORD", amountCents: -700_00, origin: "user" }]);
     expect((await fresh.db.select().from(dashboardSettings))[0]!.filter).toEqual({ notInNetWorth: [SAVINGS] });
+    expect(await fresh.db.select({ categoryId: budgets.categoryId, monthlyCents: budgets.monthlyCents }).from(budgets)).toEqual([{ categoryId: "groceries", monthlyCents: 412_00 }]);
     expect(await fresh.db.select({ key: householdMeta.key, value: householdMeta.value }).from(householdMeta)).toEqual([{ key: SYNCED_THROUGH, value: "2026-06-30" }]);
     expect(await fresh.db.select({ accountId: balances.accountId, balanceCents: balances.balanceCents }).from(balances)).toEqual([{ accountId: CHECKING, balanceCents: 2450_10 }]);
     const rent = await fresh.db

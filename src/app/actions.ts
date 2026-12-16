@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { correctForVisitor, decideForVisitor, linkForVisitor, saveConfigForVisitor, undoForVisitor, unlinkForVisitor } from "@/demo/visitor-state";
+import { budgetForVisitor, correctForVisitor, decideForVisitor, linkForVisitor, saveConfigForVisitor, undoForVisitor, unlinkForVisitor } from "@/demo/visitor-state";
 import { defaultNamingProvider } from "@/naming/provider";
+import { setBudget, type BudgetInput } from "@/server/budgets";
 import { getDb } from "@/server/db";
 import { correctTransaction, CorrectionError, undoCorrection, type CorrectionInput } from "@/server/corrections";
 import { demoBase, forgetVisitor, isDemo, visitorForWrite, visitorStore } from "@/server/demo";
@@ -98,6 +99,18 @@ export async function recurringDecisionAction(seriesKey: string, decision: "conf
     if (isDemo()) await asVisitor((base, state) => decideForVisitor(base, state, { seriesKey, decision }));
     else await setRecurringDecision(await getDb(), { seriesKey, decision });
     revalidatePath("/", "layout");
+    return { ok: true, value: undefined };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+/** Sets, changes or clears (null) the monthly amount for a spending category. */
+export async function setBudgetAction(input: BudgetInput): Promise<Result> {
+  try {
+    if (isDemo()) await asVisitor((base, state) => budgetForVisitor(base, state, input));
+    else await setBudget(await getDb(), input);
+    revalidatePath("/budget");
     return { ok: true, value: undefined };
   } catch (e) {
     return failure(e);

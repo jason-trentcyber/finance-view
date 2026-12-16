@@ -12,6 +12,7 @@ const PAGES = [
   { path: "/investments", ready: "investment-summary" },
   { path: "/accounts", ready: "accounts-list" },
   { path: "/cashflow", ready: "categories-detail" },
+  { path: "/budget", ready: "budget-total" },
 ];
 const THEMES: Theme[] = ["light", "dark"];
 

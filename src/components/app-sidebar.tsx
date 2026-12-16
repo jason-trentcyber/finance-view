@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeftRight, ChartLine, Inbox, LayoutDashboard, Landmark, ReceiptText, Repeat } from "lucide-react";
+import { ArrowLeftRight, ChartLine, Inbox, LayoutDashboard, Landmark, PiggyBank, ReceiptText, Repeat } from "lucide-react";
 import { ThemeControl } from "@/components/theme-control";
 import {
   Sidebar,
@@ -22,6 +22,7 @@ const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/accounts", label: "Accounts", icon: Landmark },
   { href: "/cashflow", label: "Cashflow", icon: ArrowLeftRight },
+  { href: "/budget", label: "Budget", icon: PiggyBank },
   { href: "/transactions", label: "Transactions", icon: ReceiptText },
   { href: "/review", label: "Review queue", icon: Inbox },
   { href: "/recurring", label: "Recurring charges", icon: Repeat },
