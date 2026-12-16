@@ -70,6 +70,22 @@ describe("reading an OFX file", () => {
     expect(parseOfx(xml).transactions).toEqual(parseOfx(file([RENT, PAY])).transactions);
   });
 
+  it("keeps a fee that carries the id of the purchase it was charged on, under the same ids whichever comes first", () => {
+    const purchase = tx("2026051100042", "20260511", "-120.00", "INVENTED HOTEL LISBON");
+    const fee = tx("2026051100042", "20260511", "-3.60", "FOREIGN TRANSACTION FEE");
+    const read = parseOfx(file([purchase, fee, PAY])).transactions;
+    expect(read).toEqual([
+      { fitId: "2026051100042~-12000", postedOn: "2026-05-11", amountCents: -120_00, description: "INVENTED HOTEL LISBON" },
+      { fitId: "2026051100042~-360", postedOn: "2026-05-11", amountCents: -3_60, description: "FOREIGN TRANSACTION FEE" },
+      // An id used once stays as the bank wrote it.
+      { fitId: "20260420:3", postedOn: "2026-04-20", amountCents: 2305_43, description: "ACH INVENTED EMPLOYER TYPE: DIR D" },
+    ]);
+    const key = (ts: typeof read) => ts.map((t) => `${t.fitId} ${t.amountCents}`).sort();
+    expect(key(parseOfx(file([fee, PAY, purchase])).transactions)).toEqual(key(read));
+    // Same id and same amount is still a repeated row, not a second payment.
+    expect(() => parseOfx(file([purchase, fee, purchase]))).toThrow("Transaction 3 in the file repeats the id");
+  });
+
   it("stops at anything it cannot read instead of importing part of a statement", () => {
     const bad: [string, string][] = [
       ["not a statement at all", "This is not an OFX file."],
