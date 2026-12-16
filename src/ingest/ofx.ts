@@ -14,7 +14,7 @@ import { parseCents, SimplefinError } from "./simplefin";
 export class OfxError extends Error {}
 
 export interface OfxTransaction {
-  /** The bank's own id for the transaction, unique within the account. Where the bank gave several transactions one id, the id followed by `~` and the amount in cents. */
+  /** The bank's own id for the transaction. Unique within the account, except where the bank gives a fee its purchase's id: see `ofxKey`. */
   fitId: string;
   postedOn: IsoDate;
   amountCents: number;
@@ -141,23 +141,14 @@ export function parseOfx(text: string): OfxStatement {
     .split(/<STMTTRN>/i)
     .slice(1)
     .map((piece) => piece.split(/<\/STMTTRN>|<\/BANKTRANLIST>/i)[0]!);
-  // Some card issuers give a fee the id of the purchase it was charged on. Every transaction
-  // sharing an id is told apart by its amount, whatever order the file lists them in, so the
-  // same pair gets the same ids from every download.
-  const shared = new Set<string>();
-  const once = new Set<string>();
-  for (const block of blocks) {
-    const id = field(block, "FITID");
-    if (id) (once.has(id) ? shared : once).add(id);
-  }
   const transactions: OfxTransaction[] = [];
   const seen = new Set<string>();
   blocks.forEach((block, i) => {
     const where = `Transaction ${i + 1} in the file`;
-    const bankId = field(block, "FITID");
+    const fitId = field(block, "FITID");
     const posted = field(block, "DTPOSTED");
     const amount = field(block, "TRNAMT");
-    if (!bankId) throw new OfxError(`${where} has no id.`);
+    if (!fitId) throw new OfxError(`${where} has no id.`);
     if (!posted) throw new OfxError(`${where} has no date.`);
     if (!amount) throw new OfxError(`${where} has no amount.`);
     let amountCents: number;
@@ -167,16 +158,25 @@ export function parseOfx(text: string): OfxStatement {
       if (error instanceof SimplefinError) throw new OfxError(`${where} has an amount that cannot be read.`);
       throw error;
     }
-    const fitId = shared.has(bankId) ? `${bankId}~${amountCents}` : bankId;
-    // Same id and same amount: a row the file holds twice cannot be told from two payments, so it is not guessed at.
-    if (seen.has(fitId)) throw new OfxError(`${where} repeats the id of an earlier one.`);
-    seen.add(fitId);
+    // Some card issuers give a fee the id of the purchase it was charged on: the same id with another amount is
+    // another transaction. The same id with the same amount cannot be told from a row held twice, so it is not guessed at.
+    const key = ofxKey({ fitId, amountCents });
+    if (seen.has(key)) throw new OfxError(`${where} repeats the id of an earlier one.`);
+    seen.add(key);
     // The memo is the fuller of the two; the name is the same text cut shorter.
     const description = field(block, "MEMO") ?? field(block, "NAME") ?? "";
     transactions.push({ fitId, postedOn: dateOfOfx(posted, where), amountCents, description });
   });
   if (transactions.length === 0) throw new OfxError("This file has no transactions in it.");
   return { accountNumber: field(text, "ACCTID"), transactions };
+}
+
+/**
+ * What makes a statement-file transaction itself, in every file that holds it: the bank's id and the amount.
+ * It depends on nothing else in the file, so a purchase downloaded before its fee posted and again after is one transaction.
+ */
+export function ofxKey(t: Pick<OfxTransaction, "fitId" | "amountCents">): string {
+  return `${t.fitId}~${t.amountCents}`;
 }
 
 /** The id a statement-file transaction is stored under. It cannot collide with an aggregator's id for the same account. */

@@ -204,6 +204,21 @@ describe("rebuilding history from statement files", () => {
     expect((await stored(fresh, CHECKING)).filter((r) => r.includes("f-rent-may") || r.includes("f-pay"))).toHaveLength(2);
   });
 
+  it("takes a purchase once when one download holds it alone and a later one holds it with a fee under the same id", async () => {
+    const before: StatementFile = { name: "before-fee.ofx", statement: statement([["f-trip", "2026-05-11", -120_00], ["f-rent-may", "2026-05-02", -700_00]]) };
+    const after: StatementFile = { name: "after-fee.ofx", statement: statement([["f-trip", "2026-05-11", -120_00], ["f-trip", "2026-05-11", -3_60]]) };
+    const trip = async (files: StatementFile[]) => {
+      const into = await openTestDb();
+      await rebuild(old.db, into.db, await planRebuild(old.db, files, Object.fromEntries(files.filter((f) => f !== CHECKING_FILE).map((f) => [f.name, CHECKING]))), provider);
+      return (await stored(into, CHECKING)).filter((r) => r.includes("f-trip"));
+    };
+    const both = ["2026-05-11 -12000 ofx:f-trip~-12000", "2026-05-11 -360 ofx:f-trip~-360"];
+    expect(await trip([before, after, CHECKING_FILE])).toEqual(both);
+    expect(await trip([after, before, CHECKING_FILE])).toEqual(both);
+    // Without the download that holds the fee, the purchase is under the bank's id as written.
+    expect(await trip([before, CHECKING_FILE])).toEqual(["2026-05-11 -12000 ofx:f-trip"]);
+  });
+
   it("uses the file's last day when it ends before the last sync settled", async () => {
     const cardFile: StatementFile = { name: "card.qfx", statement: statement([["c0", "2026-05-20", -2305_43], ["c1", "2026-06-21", -1_42]]) };
     const plan = await planRebuild(old.db, [CHECKING_FILE, cardFile], { "card.qfx": CARD });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeOfx, OfxError, parseOfx } from "./ofx";
+import { decodeOfx, OfxError, ofxKey, parseOfx } from "./ofx";
 
 // Everything here is invented: the institution, the account number and every transaction.
 const tx = (fitId: string, posted: string, amount: string, name: string, memo?: string) =>
@@ -70,18 +70,14 @@ describe("reading an OFX file", () => {
     expect(parseOfx(xml).transactions).toEqual(parseOfx(file([RENT, PAY])).transactions);
   });
 
-  it("keeps a fee that carries the id of the purchase it was charged on, under the same ids whichever comes first", () => {
+  it("keeps a fee that carries the id of the purchase it was charged on, and reads the purchase the same with or without it", () => {
     const purchase = tx("2026051100042", "20260511", "-120.00", "INVENTED HOTEL LISBON");
     const fee = tx("2026051100042", "20260511", "-3.60", "FOREIGN TRANSACTION FEE");
-    const read = parseOfx(file([purchase, fee, PAY])).transactions;
-    expect(read).toEqual([
-      { fitId: "2026051100042~-12000", postedOn: "2026-05-11", amountCents: -120_00, description: "INVENTED HOTEL LISBON" },
-      { fitId: "2026051100042~-360", postedOn: "2026-05-11", amountCents: -3_60, description: "FOREIGN TRANSACTION FEE" },
-      // An id used once stays as the bank wrote it.
-      { fitId: "20260420:3", postedOn: "2026-04-20", amountCents: 2305_43, description: "ACH INVENTED EMPLOYER TYPE: DIR D" },
-    ]);
-    const key = (ts: typeof read) => ts.map((t) => `${t.fitId} ${t.amountCents}`).sort();
-    expect(key(parseOfx(file([fee, PAY, purchase])).transactions)).toEqual(key(read));
+    const bought = { fitId: "2026051100042", postedOn: "2026-05-11", amountCents: -120_00, description: "INVENTED HOTEL LISBON" };
+    expect(parseOfx(file([purchase, fee])).transactions).toEqual([bought, { fitId: "2026051100042", postedOn: "2026-05-11", amountCents: -3_60, description: "FOREIGN TRANSACTION FEE" }]);
+    // What identifies the purchase does not depend on what else the file holds.
+    expect(parseOfx(file([purchase, PAY])).transactions[0]).toEqual(bought);
+    expect(ofxKey(parseOfx(file([fee, purchase])).transactions[1]!)).toBe(ofxKey(bought));
     // Same id and same amount is still a repeated row, not a second payment.
     expect(() => parseOfx(file([purchase, fee, purchase]))).toThrow("Transaction 3 in the file repeats the id");
   });
