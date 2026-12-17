@@ -5,12 +5,14 @@ import { annotations, bankTransactions, corrections, rules } from "@/db/schema";
 import { FakeNamingProvider, MerchantListProvider } from "@/naming/provider";
 import { correctTransaction, listCorrections, suggestPattern, undoCorrection, type CorrectionInput } from "@/server/corrections";
 import { loadLedger } from "@/server/ledger";
+import { getBudgets, setBudget } from "@/server/budgets";
 import { getRecurring, setRecurringDecision } from "@/server/recurring";
 import { getDashboardConfig, saveDashboardConfig } from "@/server/settings";
 import { accountKind, linkCandidates, unlinkedByAmount } from "@/ingest/transfers";
 import { linkTransfer, NAMED_SINCE, unlinkTransfer } from "@/server/transfers";
 import { seedSynthetic } from "@/synthetic/seed";
 import {
+  budgetForVisitor,
   correctForVisitor,
   decideForVisitor,
   linkForVisitor,
@@ -19,6 +21,7 @@ import {
   saveConfigForVisitor,
   undoForVisitor,
   unlinkForVisitor,
+  visitorBudgets,
   visitorConfig,
   visitorCorrections,
   visitorLedger,
@@ -320,6 +323,33 @@ describe("a visitor's view follows the database version exactly", () => {
     const config = { widgets: [{ id: "cashflow", visible: false }], filter: { accountIds: ["checking"], range: { from: "2026-03", to: "2026-08" } } };
     expect(saveConfigForVisitor(visitor, config)).toEqual(await saveDashboardConfig(h.db, config));
     expect(visitorConfig(base, visitor)).toEqual(await getDashboardConfig(h.db));
+  });
+});
+
+describe("budgets in the demo", () => {
+  it("match the database version step for step, and one visitor's are not another's", async () => {
+    const a = newVisitorState("budget-a", 0);
+    const b = newVisitorState("budget-b", 0);
+    const shared = new Map(base.budgets);
+    expect(shared.get("groceries")).toBeGreaterThan(0);
+    expect(visitorBudgets(base, undefined)).toEqual(await getBudgets(h.db));
+    for (const step of [
+      { categoryId: "groceries", monthlyCents: 512_00 },
+      { categoryId: "travel", monthlyCents: 75_00 },
+      { categoryId: "dining", monthlyCents: null },
+      { categoryId: "travel", monthlyCents: null },
+    ]) {
+      await setBudget(h.db, step);
+      budgetForVisitor(base, a, step);
+      expect(visitorBudgets(base, a)).toEqual(await getBudgets(h.db));
+    }
+    expect(visitorBudgets(base, b)).toEqual(shared);
+    expect(base.budgets).toEqual(shared);
+    // Put back to the shared amount, a visitor holds nothing for it.
+    budgetForVisitor(base, a, { categoryId: "groceries", monthlyCents: shared.get("groceries")! });
+    expect(a.budgets.has("groceries")).toBe(false);
+    expect(() => budgetForVisitor(base, a, { categoryId: "salary", monthlyCents: 100_00 })).toThrow();
+    expect(() => budgetForVisitor(base, a, { categoryId: "travel", monthlyCents: -1 })).toThrow();
   });
 });
 

@@ -43,6 +43,13 @@
       "when": 1796831712155,
       "tag": "0005_balance_classes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797459085125,
+      "tag": "0006_budgets",
+      "breakpoints": true
     }
   ]
 }

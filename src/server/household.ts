@@ -4,7 +4,8 @@ import { annotations } from "@/db/schema";
 import type { DashboardConfig } from "@/config/dashboard";
 import type { IsoDate } from "@/domain/dates";
 import { isMarkedSynthetic } from "@/db/safety";
-import { visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
+import { visitorBudgets, visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
+import { getBudgets } from "./budgets";
 import { listCorrections } from "./corrections";
 import { getDb } from "./db";
 import { currentVisitor, demoBase, isDemo } from "./demo";
@@ -19,6 +20,8 @@ export interface Household {
   ledger(): Promise<Ledger>;
   config(): Promise<DashboardConfig>;
   recurring(ledger: Ledger): Promise<RecurringWithDecision[]>;
+  /** The monthly amount set for each category that has one, in cents. */
+  budgets(): Promise<ReadonlyMap<string, number>>;
   corrections(limit: number): Promise<Pick<CorrectionRow, "id" | "summary" | "undoneAt">[]>;
   reviewCount(): Promise<number>;
   today(): Promise<IsoDate>;
@@ -34,6 +37,7 @@ export async function getHousehold(): Promise<Household> {
       ledger: async () => ledger(),
       config: async () => visitorConfig(base, visitor),
       recurring: async (l) => visitorRecurring(base, visitor, l),
+      budgets: async () => visitorBudgets(base, visitor),
       corrections: async (limit) => visitorCorrections(visitor, limit),
       reviewCount: async () => ledger().transactions.filter((t) => t.status === "needs_review").length,
       today: async () => base.ledger.today,
@@ -45,6 +49,7 @@ export async function getHousehold(): Promise<Household> {
     ledger: () => loadLedger(db),
     config: () => getDashboardConfig(db),
     recurring: (l) => getRecurring(db, l),
+    budgets: () => getBudgets(db),
     corrections: (limit) => listCorrections(db, limit),
     reviewCount: () => db.$count(annotations, eq(annotations.status, "needs_review")),
     today: () => getToday(db),

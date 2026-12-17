@@ -2,6 +2,7 @@ import { asc } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { DatabaseSafetyError, isMarkedSynthetic } from "@/db/safety";
 import { annotations, recurringDecisions, rules, type TransferChange } from "@/db/schema";
+import { budgetInput, getBudgets, type BudgetInput } from "@/server/budgets";
 import { dashboardConfigSchema, normalizeConfig, type DashboardConfig } from "@/config/dashboard";
 import type { LedgerTransaction } from "@/domain/ledger";
 import { accountKind, namedOutOfTransfers, pairByHand } from "@/ingest/transfers";
@@ -21,7 +22,7 @@ import { ALREADY_LINKED, linkInput, NAMED_SINCE, RELINKED, transferSummary, unli
  * outside a visitor's state, so nothing one visitor does can reach another,
  * and nothing any visitor does reaches the database. The operations here
  * follow the database versions in src/server/corrections.ts, transfers.ts,
- * recurring.ts and settings.ts step for step; src/demo/visitor-state.test.ts
+ * recurring.ts, budgets.ts and settings.ts step for step; src/demo/visitor-state.test.ts
  * runs the same sequence through both and compares the results.
  */
 
@@ -46,6 +47,8 @@ export interface BaseSnapshot {
   annotations: ReadonlyMap<number, Annotation>;
   rules: readonly RuleRow[];
   decisions: ReadonlyMap<string, Decision>;
+  /** Monthly budget per category, in cents. */
+  budgets: ReadonlyMap<string, number>;
   config: DashboardConfig;
 }
 
@@ -73,6 +76,8 @@ export interface VisitorState {
   corrections: VisitorCorrection[];
   /** Overrides of the base decisions; null clears one. */
   decisions: Map<string, Decision | null>;
+  /** Overrides of the base budgets; null clears one. Bounded by the number of spending categories. */
+  budgets: Map<string, number | null>;
   config: DashboardConfig | null;
   nextCorrectionId: number;
   nextRuleId: number;
@@ -84,7 +89,7 @@ export interface VisitorState {
 export const VISITOR_LIMITS = {
   /** Corrections, including undone ones, before the visitor has to start over. */
   corrections: 50,
-  /** Entries (changed annotations and transfer links, recorded changes, rules, decisions) one visitor may hold. */
+  /** Entries (changed annotations and transfer links, recorded changes, rules, decisions, budgets) one visitor may hold. */
   weight: 20_000,
 } as const;
 
@@ -100,6 +105,7 @@ export function newVisitorState(id: string, now: number): VisitorState {
     rules: [],
     corrections: [],
     decisions: new Map(),
+    budgets: new Map(),
     config: null,
     nextCorrectionId: 1,
     nextRuleId: FIRST_VISITOR_RULE_ID,
@@ -108,7 +114,7 @@ export function newVisitorState(id: string, now: number): VisitorState {
 }
 
 export function weightOf(state: VisitorState): number {
-  return 1 + state.annotations.size + state.links.size + state.rules.length + state.decisions.size + state.corrections.reduce((s, c) => s + 1 + c.changes.length, 0);
+  return 1 + state.annotations.size + state.links.size + state.rules.length + state.decisions.size + state.budgets.size + state.corrections.reduce((s, c) => s + 1 + c.changes.length, 0);
 }
 
 /** The snapshot as plain JSON: what scripts/demo-snapshot.ts writes into the image. */
@@ -118,17 +124,19 @@ export interface SnapshotFile {
   annotations: [number, Annotation][];
   rules: (RuleLike & { createdAt: string })[];
   decisions: [string, Decision][];
+  budgets: [string, number][];
   config: DashboardConfig;
 }
 
 /** Reads the household into a snapshot file. Refuses a database that is not marked synthetic. */
 export async function readSnapshotFile(db: Db): Promise<SnapshotFile> {
   if (!(await isMarkedSynthetic(db))) throw new DatabaseSafetyError("Demo mode serves only the synthetic household, and this database is not marked synthetic.");
-  const [ledger, annotationRows, ruleRows, decisionRows, config] = await Promise.all([
+  const [ledger, annotationRows, ruleRows, decisionRows, budgetRows, config] = await Promise.all([
     loadLedger(db),
     db.select().from(annotations).orderBy(asc(annotations.transactionId)),
     db.select().from(rules).orderBy(asc(rules.id)),
     db.select().from(recurringDecisions),
+    getBudgets(db),
     getDashboardConfig(db),
   ]);
   return {
@@ -137,6 +145,7 @@ export async function readSnapshotFile(db: Db): Promise<SnapshotFile> {
     annotations: annotationRows.map((a) => [a.transactionId, { readableName: a.readableName, categoryId: a.categoryId, status: a.status, ruleId: a.ruleId }]),
     rules: ruleRows.map((r) => ({ id: r.id, pattern: r.pattern, match: r.match, readableName: r.readableName, categoryId: r.categoryId, origin: r.origin, createdAt: r.createdAt.toISOString() })),
     decisions: decisionRows.map((d) => [d.seriesKey, d.decision]),
+    budgets: [...budgetRows].sort(([a], [b]) => (a < b ? -1 : 1)),
     config,
   };
 }
@@ -152,6 +161,7 @@ export function snapshotFromFile(file: SnapshotFile): BaseSnapshot {
     annotations: new Map(file.annotations.map(([id, a]) => [id, Object.freeze({ ...a })])),
     rules: deepFreeze(file.rules.map((r) => ({ ...r, createdAt: new Date(r.createdAt) }))),
     decisions: new Map(file.decisions),
+    budgets: new Map(file.budgets),
     config: deepFreeze(file.config),
   };
 }
@@ -254,6 +264,16 @@ export function visitorRecurring(base: BaseSnapshot, state: VisitorState | undef
   const decisions = new Map<string, Decision | null>(base.decisions);
   for (const [k, v] of state?.decisions ?? []) decisions.set(k, v);
   return withDecisions(ledger, decisions);
+}
+
+/** The budgets in this visitor's view: the shared ones, with the visitor's own set, changed or cleared on top. */
+export function visitorBudgets(base: BaseSnapshot, state: VisitorState | undefined): Map<string, number> {
+  const out = new Map(base.budgets);
+  for (const [categoryId, cents] of state?.budgets ?? []) {
+    if (cents === null) out.delete(categoryId);
+    else out.set(categoryId, cents);
+  }
+  return out;
 }
 
 /** The visitor's own corrections, newest first, in the shape the database version returns. */
@@ -462,6 +482,13 @@ export function decideForVisitor(base: BaseSnapshot, state: VisitorState, input:
   if (!visitorRecurring(base, state, ledger).some((s) => s.key === seriesKey)) throw new CorrectionError("unknown recurring charge");
   if ((base.decisions.get(seriesKey) ?? null) === decision) state.decisions.delete(seriesKey);
   else state.decisions.set(seriesKey, decision);
+}
+
+/** As setBudget in src/server/budgets.ts. Only a spending category is accepted, so a visitor holds a handful of these at most. */
+export function budgetForVisitor(base: BaseSnapshot, state: VisitorState, input: BudgetInput) {
+  const { categoryId, monthlyCents } = budgetInput.parse(input);
+  if ((base.budgets.get(categoryId) ?? null) === monthlyCents) state.budgets.delete(categoryId);
+  else state.budgets.set(categoryId, monthlyCents);
 }
 
 /** As saveDashboardConfig in src/server/settings.ts. */
