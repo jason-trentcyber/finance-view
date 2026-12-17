@@ -1,6 +1,6 @@
 # ADR-0001: product boundaries
 
-Status: decided 2026-11-30.
+Status: decided 2026-11-30. Category budgets added to the scope in clause 5 by ADR-0011.
 
 ## Context
 

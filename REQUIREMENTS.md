@@ -17,7 +17,7 @@ A dashboard that shows one household all of its finances and investments in one 
 1. **Net worth over time.** Connected accounts plus manually maintained assets and debts such as a home, vehicles, a mortgage and loans. A manual balance carries an "as of" date and is shown as manual, not synced.
 2. **Monthly cashflow.** Income against spending, trends and category breakdowns.
 3. **Recurring charges.** Every recurring outflow: subscriptions, utilities, insurance, mortgage and loan payments. Each shows its cadence, next expected charge and amount changes, and can be confirmed or dismissed.
-4. **What is left this month.** A monthly amount can be set for a spending category. The current month shows what is spent against it and what is left, and says when it is over. Spending with no category is shown beside the budgets, in none of them. Added 2026-12-16 (#87); it was out of scope before.
+4. **What is left this month.** A monthly amount can be set for a spending category. The current month shows what is spent against it and what is left, and says when it is over. Spending with no category is shown beside the budgets, in none of them. Added 2026-12-16 under the limits in ADR-0011 (#87); it was out of scope before.
 
 Investments show balances and history, holdings, allocation and change in portfolio value.
 
