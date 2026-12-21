@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeftRight, ChartLine, Inbox, LayoutDashboard, Landmark, PiggyBank, ReceiptText, Repeat } from "lucide-react";
+import { ArrowLeftRight, ChartLine, Inbox, LayoutDashboard, Landmark, LogOut, PiggyBank, ReceiptText, Repeat } from "lucide-react";
+import { signOutAction } from "@/auth/actions";
 import { ThemeControl } from "@/components/theme-control";
 import {
   Sidebar,
@@ -29,7 +30,8 @@ const NAV = [
   { href: "/investments", label: "Investments", icon: ChartLine },
 ] as const;
 
-export function AppSidebar({ reviewCount, today, synthetic }: { reviewCount: number; today: string; synthetic: boolean }) {
+/** `member` is the signed-in member's username; it is absent when login is off and in the demo, and so is Sign out. */
+export function AppSidebar({ reviewCount, today, synthetic, member }: { reviewCount: number; today: string; synthetic: boolean; member?: string }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   return (
@@ -69,6 +71,17 @@ export function AppSidebar({ reviewCount, today, synthetic }: { reviewCount: num
       <SidebarFooter className="gap-3 px-4 pb-4 text-sm text-muted-foreground">
         <ThemeControl />
         <span>Household date {today}</span>
+        {member ? (
+          <form action={signOutAction} className="flex items-center justify-between gap-2 border-t border-sidebar-border pt-3">
+            <span className="min-w-0 truncate" data-testid="signed-in-as">
+              Signed in as {member}
+            </span>
+            <button type="submit" className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none" data-testid="sign-out">
+              <LogOut className="size-4" aria-hidden />
+              Sign out
+            </button>
+          </form>
+        ) : null}
       </SidebarFooter>
     </Sidebar>
   );

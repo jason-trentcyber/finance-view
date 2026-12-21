@@ -70,6 +70,13 @@ jobs:
       - run: npm run build
       - name: Browser tests (390 px phone layout, configuration, corrections)
         run: npm run test:e2e
+      # Issue #77, check 11: the demo ignores the login setting, so its suite passes unchanged with it on.
+      - name: Browser tests in demo mode with login switched on
+        run: npm run test:e2e
+        env:
+          E2E_DEMO: "true"
+          E2E_LOGIN: required
+          SCREENSHOT_DIR: test-results/screenshots-demo-login-on
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
