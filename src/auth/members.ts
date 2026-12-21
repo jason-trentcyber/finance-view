@@ -106,7 +106,9 @@ export function membersFilePath(env: Env = process.env, cwd: string = process.cw
   const root = realPath(repositoryRoot(cwd));
   for (const candidate of [resolved, realPath(resolved)]) {
     const relative = path.relative(root, candidate);
-    if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
+    // Outside only when the way there starts by going up a folder. A name that merely begins with two dots (`..members.json`) is inside.
+    const outside = relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+    if (!outside) {
       throw new MembersError(`${MEMBERS_FILE_SETTING} points inside the repository. The members file is kept outside it.`);
     }
   }

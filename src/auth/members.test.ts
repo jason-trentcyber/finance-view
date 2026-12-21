@@ -149,6 +149,64 @@ describe("check 9: members inside the repository", () => {
     expect(loadMembers(insideEnv, path.join(REPOSITORY, "src")).file).toBeUndefined();
   });
 
+  describe("a name that begins with two dots is still inside the repository", () => {
+    // `..members.json` in the repository's root is a file in the repository; only `..` followed by a separator leaves it.
+    const cases: [string, string, "inside" | "outside"][] = [
+      ["a file in the root whose name begins with two dots", path.join(REPOSITORY, "..members.json"), "inside"],
+      ["a file in a folder whose name begins with two dots", path.join(REPOSITORY, "..data", "m.json"), "inside"],
+      ["an ordinary file in the root", path.join(REPOSITORY, "m.json"), "inside"],
+      ["a file beside the repository, written with ..", `${REPOSITORY}${path.sep}..${path.sep}fv-elsewhere-members.json`, "outside"],
+    ];
+    for (const [name, file, where] of cases) {
+      const settings = { FINANCE_VIEW_LOGIN: "required", FINANCE_VIEW_USERS_FILE: file };
+      const refusal = /inside the repository/;
+
+      it(`${name} is ${where}: the app's loader`, () => {
+        const loaded = loadMembers(settings, REPOSITORY);
+        if (where === "inside") {
+          expect(loaded).toEqual({ file: undefined, reason: expect.stringMatching(refusal) });
+          expect(() => membersFilePath(settings, REPOSITORY)).toThrow(refusal);
+          expect(identify("anything", NOW, settings, REPOSITORY)).toEqual({ kind: "nobody" });
+        } else {
+          expect(membersFilePath(settings, REPOSITORY)).toBe(path.resolve(file));
+          expect(loaded).toEqual({ file: undefined, reason: expect.stringContaining("does not exist yet") });
+        }
+      });
+
+      it(`${name} is ${where}: user:set and user:remove`, async () => {
+        const set = runUserSet(["ana", "--role", "editor"], { env: settings, cwd: REPOSITORY, askHidden: async () => PASSWORD, say: () => {}, scrypt: FAST });
+        const removed = runUserRemove(["ana"], { env: settings, cwd: REPOSITORY, say: () => {} });
+        try {
+          if (where === "inside") {
+            await expect(set).rejects.toThrow(refusal);
+            await expect(removed).rejects.toThrow(refusal);
+            expect(existsSync(file)).toBe(false);
+          } else {
+            // Not refused for where it is: the removal finds no such member, and the member is added.
+            await expect(removed).rejects.toThrow(/no member called ana/);
+            await set;
+            expect(readMembersFile(path.resolve(file))!.members.map((m) => m.username)).toEqual(["ana"]);
+          }
+        } finally {
+          await set.catch(() => {});
+          rmSync(file, { force: true });
+          rmSync(path.join(REPOSITORY, "..data"), { recursive: true, force: true });
+        }
+      });
+    }
+
+    it("the real commands refuse them too", () => {
+      for (const file of [path.join(REPOSITORY, "..members.json"), path.join(REPOSITORY, "..data", "m.json")]) {
+        for (const [script, args] of [["user-set", ["ana", "--role", "editor"]], ["user-remove", ["ana"]]] as const) {
+          const r = spawnSync("npx", ["tsx", `scripts/${script}.ts`, ...args], { cwd: REPOSITORY, env: { ...process.env, FINANCE_VIEW_USERS_FILE: file }, encoding: "utf8", timeout: 60_000 });
+          expect(r.status, `${script} ${file}`).toBe(2);
+          expect(r.stderr, `${script} ${file}`).toContain("inside the repository");
+        }
+        expect(existsSync(file)).toBe(false);
+      }
+    }, 120_000);
+  });
+
   it("the app refuses a path outside the repository that is a link to a folder inside it", () => {
     const link = path.join(place.dir, "link");
     mkdirSync(path.dirname(inside), { recursive: true });
