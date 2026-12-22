@@ -14,8 +14,9 @@ import { SCREENSHOT_DIR, sidewaysScroll, smallText } from "./helpers";
 
 const PORT = Number(process.env.E2E_LOGIN_PORT ?? 3101);
 const BASE = `http://127.0.0.1:${PORT}`;
-const ANA = { username: "ana", password: "synthetic-pass-ana-1" };
-const BEN = { username: "ben", password: "synthetic-pass-ben-1" };
+// Synthetic passwords, written as plain words so nobody and no scanner takes them for a credential.
+const ANA = { username: "ana", password: "a made up password for ana" };
+const BEN = { username: "ben", password: "a made up password for ben" };
 
 // A running container (E2E_BASE_URL) is the demo image: there is no build here to start, and the demo has no login.
 test.skip(Boolean(process.env.E2E_BASE_URL), "needs the local build, not a running container");
