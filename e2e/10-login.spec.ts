@@ -128,7 +128,7 @@ test("signing in lands on the page that was asked for, with a cookie a script ca
   expect(Math.round((session.expires - Date.now() / 1000) / 86400)).toBe(30);
   expect(await page.evaluate(() => document.cookie)).not.toContain("fv_session");
 
-  // The whole app is there for a member: the dashboard, and a change that is saved.
+  // A member gets the dashboard with its six widgets.
   await page.goto("/");
   await expect(page.locator("[data-widget]")).toHaveCount(6);
   // And the sign-in page has nothing more to ask.
