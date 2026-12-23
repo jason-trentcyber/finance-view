@@ -14,10 +14,11 @@ Every path and name below is an example. Put your own in their place, and keep t
 | The SimpleFIN setup token | `/srv/finance-view/simplefin-setup-token` | Used once, then deleted. |
 | The SimpleFIN access file | `/srv/finance-view/simplefin-access` | A credential. Readable by its owner only. |
 | The accounts file | `/srv/finance-view/simplefin-accounts.json` | What each account is (checking, card, ...), checked by a person. |
+| The members file | `/srv/finance-view/members.json` | Who may sign in: usernames, roles, password hashes and the secret that signs sessions. Readable by its owner only. |
 | Statement files | `/srv/finance-view/statements` | Downloaded from the banks, for rebuilding history. |
 | Backups | `/srv/finance-view/backups` | Copies of the above. |
 
-The database, the SimpleFIN files and the statements folder live outside any checkout. `npm run sync`, `npm run simplefin:claim` and `npm run import:statements` refuse a path inside the checkout they are run from.
+The database, the SimpleFIN files and the statements folder live outside any checkout. `npm run sync`, `npm run simplefin:claim` and `npm run import:statements` refuse a path inside the checkout they are run from. The same goes for the members file: the app, `npm run user:set` and `npm run user:remove` refuse one inside the checkout.
 
 Make the checkout, as a worktree of your development checkout on a branch called `instance`:
 
@@ -34,6 +35,8 @@ export FV_SEED_SYNTHETIC=false
 export FINANCE_VIEW_SIMPLEFIN_SETUP_TOKEN_FILE=/srv/finance-view/simplefin-setup-token
 export FINANCE_VIEW_SIMPLEFIN_ACCESS_FILE=/srv/finance-view/simplefin-access
 export FINANCE_VIEW_SIMPLEFIN_ACCOUNTS_FILE=/srv/finance-view/simplefin-accounts.json
+export FINANCE_VIEW_LOGIN=required
+export FINANCE_VIEW_USERS_FILE=/srv/finance-view/members.json
 ```
 
 `FV_SEED_SYNTHETIC=false` matters: without it, the app fills an empty database with the synthetic household, and the sync and the statements command then refuse that database. Leave `DATABASE_URL`, `FV_DEMO` and `FV_TODAY` unset: the statements command works only on PGlite, demo mode never writes to the database, and a real instance uses the real date. Every setting is described in `env.example`.
@@ -54,7 +57,37 @@ npm run build
 
 Then start it with `npm start`, once there is a database (after the first connection, below). It serves the app on port 3000 and stays in the foreground. Stop it with Ctrl+C. Next.js prints a warning that `next start` does not work with `output: standalone`. It does work here: the standalone server is what the demo's container image runs, and the browser tests in CI start the app with `next start` too. Do not use `npm run dev` for the instance: a development server opened from another machine does not finish loading its scripts, so no button works.
 
-The app has no login of its own yet. Until the identity gate and the logins exist, keep port 3000 reachable from this machine or the home network only.
+With `FINANCE_VIEW_LOGIN=required` in the settings file, the app asks every person for a username and a password before it shows anything (next section). Without that line it asks nobody, and anyone who can reach port 3000 sees everything: keep the line.
+
+## Who may sign in
+
+The login is the app's own (ADR-0012). There is no other gate in front of it, so the passwords chosen here are what stands between the internet and the household's data. Use a long one for each member, used nowhere else.
+
+Add a member, or change a member's password:
+
+```bash
+npm run user:set -- ana --role editor
+```
+
+It asks for the password twice and does not show it. The password is at least 12 characters. It is never given on the command line, so it is not in the shell's history. The first run creates the members file, readable by its owner only, with the secret that signs sessions in it. `--role` is `editor` or `viewer`; for now both can do everything (#61 will make `viewer` read-only), and it may be left out when changing the password of someone who is already a member. Usernames are 1 to 32 letters, digits, dots, dashes or underscores, and `Ana` and `ana` are the same member.
+
+Remove a member:
+
+```bash
+npm run user:remove -- ana
+```
+
+Neither command needs the app stopped: the app reads the members file on every request. A password change or a removal ends that member's sessions at their next request, on every device. So does that member signing out: signing out on the phone signs out the laptop too. A session otherwise lasts 30 days.
+
+What to expect:
+
+- **Sign-in needs HTTPS, or a browser on the machine itself.** The session cookie is marked Secure, so a browser on another device will not keep it over plain `http://`, and signing in from there fails without saying why. Until the instance has HTTPS (#78), sign in at `http://localhost:3000` on the machine.
+- **Five wrong passwords for one username lock that username for 15 minutes**, right password or not. Restarting the app clears the count.
+- **A wrong username and a wrong password give the same message**, on purpose.
+- **A forgotten password is replaced with `npm run user:set`.** There is no reset by email.
+- **If nobody can sign in**, the app's log says why when it starts and at each attempt: the setting names no file, the file is inside the checkout, or others on the machine can read it (`chmod 600 /srv/finance-view/members.json`).
+- **`/api/health` and `/api/live` answer without signing in**, and say nothing about the household.
+- **The members file is a credential.** Anyone who can read it can sign in as any member. Keep its folder writable by the user the app runs as: signing out rewrites the file.
 
 ## One process at a time
 
@@ -194,6 +227,7 @@ With the app stopped, copy:
 - the database folder (`/srv/finance-view/db`, or whichever folder `PGLITE_DIR` names, and the previous one while you keep it),
 - the settings file,
 - the SimpleFIN access file and the accounts file,
+- the members file,
 - the statements folder, if you want to rebuild again later.
 
 This copies everything under `/srv/finance-view` except the checkout and the backups themselves:
@@ -203,7 +237,7 @@ mkdir -p /srv/finance-view/backups
 tar -czf /srv/finance-view/backups/finance-view-$(date +%F).tar.gz -C /srv --exclude=finance-view/app --exclude=finance-view/backups finance-view
 ```
 
-A copy taken while the app runs may be half-written. A copy on the same disk does not survive that disk: copy the file to another drive as well. The backup holds a bank credential and the household's whole history: keep it on storage only the household can read. The checkout is not backed up; it is the repository and can be made again.
+A copy taken while the app runs may be half-written. A copy on the same disk does not survive that disk: copy the file to another drive as well. The backup holds a bank credential, the members file and the household's whole history: keep it on storage only the household can read. The checkout is not backed up; it is the repository and can be made again.
 
 To restore, stop the app and move the current database folder aside, so none of its files mix with the copy's. Then unpack the copy and start:
 

@@ -8,6 +8,8 @@ import type { CorrectionInput } from "@/server/corrections";
 
 const world = vi.hoisted(() => ({ demo: false, h: undefined as unknown, base: undefined as unknown, visitor: undefined as unknown }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// The actions ask who the request is from through a server-only module; here login is off, as it is unless switched on.
+vi.mock("server-only", () => ({}));
 vi.mock("@/server/db", () => ({ getDb: async () => (world.h as DbHandle).db }));
 vi.mock("@/server/demo", () => ({
   isDemo: () => world.demo,

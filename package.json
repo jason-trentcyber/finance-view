@@ -19,7 +19,9 @@
     "sync": "tsx scripts/simplefin-sync.ts",
     "simplefin:claim": "tsx scripts/simplefin-claim.ts",
     "import:statements": "tsx scripts/statements-import.ts",
-    "mcp": "tsx scripts/mcp-stdio.ts"
+    "mcp": "tsx scripts/mcp-stdio.ts",
+    "user:set": "tsx scripts/user-set.ts",
+    "user:remove": "tsx scripts/user-remove.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

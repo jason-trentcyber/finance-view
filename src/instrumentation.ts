@@ -7,7 +7,15 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { getDb } = await import("@/server/db");
   const { demoBase, isDemo } = await import("@/server/demo");
+  const { loginRequired } = await import("@/auth/config");
+  const { loadMembers } = await import("@/auth/members");
   try {
+    // With login on and no usable members file the app still starts, and nobody can sign in (ADR-0012). Say so once.
+    if (loginRequired()) {
+      const members = loadMembers();
+      if (!members.file) console.error(`Login is required and nobody can sign in: ${members.reason}`);
+      else if (members.file.members.length === 0) console.error("Login is required and the members file names no member: nobody can sign in.");
+    }
     if (isDemo()) await demoBase();
     else await getDb();
   } catch (error) {
