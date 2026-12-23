@@ -24,6 +24,7 @@ coverage/
 .pglite/
 .pglite-e2e/
 .pglite-e2e-login/
+.pglite-e2e-viewer/
 playwright-report/
 test-results/
 *.tsbuildinfo

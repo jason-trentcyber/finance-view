@@ -5,20 +5,21 @@ import { isWaitingForReview } from "@/domain/naming-status";
 import { getHousehold } from "@/server/household";
 
 export default async function ReviewPage() {
-  const ledger = await (await getHousehold()).ledger();
+  const household = await getHousehold();
+  const ledger = await household.ledger();
   const queue = ledger.transactions.filter(isWaitingForReview).reverse();
   return (
     <>
       <PageHeader title="Review queue" />
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">
-        Neither a rule nor the built-in list of well-known merchants recognised these descriptions, so they stay unnamed. Name one, and make a rule if the
-        same merchant will come up again. Guesses from the merchant list are not here:{" "}
+        Neither a rule nor the built-in list of well-known merchants recognised these descriptions, so they stay unnamed.{" "}
+        {household.mayChange ? "Name one, and make a rule if the same merchant will come up again. " : ""}Guesses from the merchant list are not here:{" "}
         <Link href="/transactions?show=guesses" className="underline">
           see the guesses
         </Link>
         .
       </p>
-      <TransactionList transactions={queue} accounts={ledger.accounts} all={ledger.transactions} />
+      <TransactionList transactions={queue} accounts={ledger.accounts} all={ledger.transactions} mayChange={household.mayChange} />
     </>
   );
 }

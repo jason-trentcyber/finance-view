@@ -69,7 +69,16 @@ Add a member, or change a member's password:
 npm run user:set -- ana --role editor
 ```
 
-It asks for the password twice and does not show it. The password is at least 12 characters. It is never given on the command line, so it is not in the shell's history. The first run creates the members file, readable by its owner only, with the secret that signs sessions in it. `--role` is `editor` or `viewer`; for now both can do everything (#61 will make `viewer` read-only), and it may be left out when changing the password of someone who is already a member. Usernames are 1 to 32 letters, digits, dots, dashes or underscores, and `Ana` and `ana` are the same member.
+It asks for the password twice and does not show it. The password is at least 12 characters. It is never given on the command line, so it is not in the shell's history. The first run creates the members file, readable by its owner only, with the secret that signs sessions in it. `--role` is `editor` or `viewer` (next section), and it may be left out when changing the password of someone who is already a member. Usernames are 1 to 32 letters, digits, dots, dashes or underscores, and `Ana` and `ana` are the same member.
+
+### What each role may do
+
+- **An editor** can do everything the app offers: name and categorise transactions, make rules, undo corrections, link and unlink transfers, confirm or dismiss recurring charges, set budget amounts and customise the dashboard.
+- **A viewer** can open every page and sees the same figures as an editor, and can change nothing. The controls for changing things are not shown to them, and the app refuses a change from a viewer on the server whatever their browser sends. Next to their name the navigation says "Looking only. You cannot change anything." A viewer can sign out, and can pick their own theme, which is kept in their browser and not in the household's data.
+
+Any other role in the members file is a mistake, and the app refuses the whole file until it is put right: nobody can sign in, and the log says the members file cannot be read. Nobody becomes an editor by a typing mistake.
+
+The role is read from the members file at every request and is not kept in a session. To change it, run `npm run user:set -- ana --role viewer`. That command always asks for a password as well and ends the member's sessions, so they sign in again and are a viewer from then on. There is no command that changes a role alone. If the role is changed by editing the members file by hand, leaving the rest of the entry as it is, the member stays signed in and the new role holds from their next request: a page they already had open still shows its controls, and the first change they try is refused.
 
 Remove a member:
 

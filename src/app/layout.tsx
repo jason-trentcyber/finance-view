@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <Document>
       <SidebarProvider>
-        <AppSidebar reviewCount={reviewCount} today={formatDate(today)} synthetic={synthetic} member={who.kind === "member" ? who.username : undefined} />
+        <AppSidebar reviewCount={reviewCount} today={formatDate(today)} synthetic={synthetic} member={who.kind === "member" ? who.username : undefined} lookingOnly={who.kind === "member" && !who.mayChange} />
         <SidebarInset className="min-w-0 bg-background" style={demo ? ({ "--demo-notice": "3.5rem" } as React.CSSProperties) : undefined}>
           {demo ? <DemoNotice idleHours={Number(process.env.FV_DEMO_IDLE_HOURS) || 24} /> : null}
           <header className="flex h-12 items-center gap-2 border-b px-4 md:hidden">

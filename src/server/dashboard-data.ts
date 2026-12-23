@@ -13,5 +13,5 @@ export async function loadDashboard() {
   const d = buildDashboard(ledger, config, await household.recurring(ledger));
   const filtered = config.filter.accountIds !== null;
   const summary = `${formatMonth(d.months[0]!)} to ${formatMonth(d.months.at(-1)!)} · ${filtered ? `${d.accountIds.size} of ${ledger.accounts.length} accounts` : "all accounts"}`;
-  return { ledger, config, d, summary };
+  return { ledger, config, d, summary, mayChange: household.mayChange };
 }

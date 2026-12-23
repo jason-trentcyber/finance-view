@@ -30,8 +30,11 @@ const NAV = [
   { href: "/investments", label: "Investments", icon: ChartLine },
 ] as const;
 
-/** `member` is the signed-in member's username; it is absent when login is off and in the demo, and so is Sign out. */
-export function AppSidebar({ reviewCount, today, synthetic, member }: { reviewCount: number; today: string; synthetic: boolean; member?: string }) {
+/**
+ * `member` is the signed-in member's username; it is absent when login is off and in the demo, and so is Sign out.
+ * `lookingOnly` is a viewer (#61): they are told so in words, next to their name. They can still sign out.
+ */
+export function AppSidebar({ reviewCount, today, synthetic, member, lookingOnly = false }: { reviewCount: number; today: string; synthetic: boolean; member?: string; lookingOnly?: boolean }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   return (
@@ -72,7 +75,7 @@ export function AppSidebar({ reviewCount, today, synthetic, member }: { reviewCo
         <ThemeControl />
         <span>Household date {today}</span>
         {member ? (
-          <form action={signOutAction} className="flex items-center justify-between gap-2 border-t border-sidebar-border pt-3">
+          <form action={signOutAction} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-sidebar-border pt-3">
             <span className="min-w-0 truncate" data-testid="signed-in-as">
               Signed in as {member}
             </span>
@@ -80,6 +83,11 @@ export function AppSidebar({ reviewCount, today, synthetic, member }: { reviewCo
               <LogOut className="size-4" aria-hidden />
               Sign out
             </button>
+            {lookingOnly ? (
+              <span className="basis-full" data-testid="looking-only">
+                Looking only. You cannot change anything.
+              </span>
+            ) : null}
           </form>
         ) : null}
       </SidebarFooter>
