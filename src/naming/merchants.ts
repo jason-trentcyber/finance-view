@@ -395,7 +395,7 @@ export const MERCHANTS: readonly Merchant[] = [
  * is pay, and none of them is spending at the store. Card issuers and
  * brokerages are here for the same reason.
  */
-const NOT_A_PURCHASE: readonly string[] = [
+export const NOT_A_PURCHASE: readonly string[] = [
   // Paying something off, or moving money.
   "PAYMENT", "PAYMENTS", "PMT", "PMTS", "PYMT", "PAYMNT", "PAYOUT", "PAYOUTS", "AUTOPAY", "AUTO PAY", "EPAY", "EPAYMENT", "BILLPAY", "BILL PAY",
   "TRANSFER", "XFER", "TRNSFR", "TFR", "ZELLE", "VENMO", "WIRE",
@@ -417,7 +417,7 @@ const NOT_A_PURCHASE: readonly string[] = [
  * Bank wording around a purchase that would otherwise read as one of the words
  * above. Removed before the check, and only these exact phrases.
  */
-const PURCHASE_PREFIXES: readonly string[] = ["RECURRING PAYMENT AUTHORIZED ON", "RECURRING PAYMENT"];
+export const PURCHASE_PREFIXES: readonly string[] = ["RECURRING PAYMENT AUTHORIZED ON", "RECURRING PAYMENT"];
 
 /** A description as the list reads it: upper-case words of letters or of digits, nothing else. */
 export function merchantWords(description: string): string[] {
