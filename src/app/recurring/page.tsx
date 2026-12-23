@@ -7,7 +7,7 @@ import { money } from "@/lib/format";
 import { getHousehold } from "@/server/household";
 import { recurringGroup, type RecurringWithDecision } from "@/server/recurring";
 
-function Row({ r }: { r: RecurringWithDecision }) {
+function Row({ r, mayChange }: { r: RecurringWithDecision; mayChange: boolean }) {
   const amounts = r.occurrences.map((o) => o.amountCents);
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 py-3" data-testid="recurring-row" data-series={r.key}>
@@ -37,7 +37,13 @@ function Row({ r }: { r: RecurringWithDecision }) {
       </div>
       <div className="flex flex-col items-end gap-2">
         <span className="tabular-nums">{money(r.lastAmountCents)}</span>
-        <RecurringActions seriesKey={r.key} name={r.name} decision={r.decision} />
+        {mayChange ? (
+          <RecurringActions seriesKey={r.key} name={r.name} decision={r.decision} />
+        ) : r.decision ? (
+          <span className="text-sm text-muted-foreground" data-testid="recurring-decision">
+            {r.decision === "confirmed" ? "Confirmed" : "Dismissed"}
+          </span>
+        ) : null}
       </div>
     </li>
   );
@@ -54,17 +60,17 @@ export default async function RecurringPage() {
     <>
       <PageHeader title="Recurring charges" />
       <p className="mb-6 max-w-prose text-sm text-muted-foreground">
-        Found from the transactions: the same merchant at a steady monthly or yearly interval. Confirm the ones that are right and dismiss the ones that are not; your choice is kept.
+        Found from the transactions: the same merchant at a steady monthly or yearly interval.{household.mayChange ? " Confirm the ones that are right and dismiss the ones that are not; your choice is kept." : ""}
       </p>
       <Section title="Active" aside={`${active.length}`}>
-        <ul className="divide-y divide-border/60">{active.map((r) => <Row key={r.key} r={r} />)}</ul>
+        <ul className="divide-y divide-border/60">{active.map((r) => <Row key={r.key} r={r} mayChange={household.mayChange} />)}</ul>
       </Section>
       <Section title="Stopped" aside={`${stopped.length}`} className="mt-8">
-        <ul className="divide-y divide-border/60">{stopped.map((r) => <Row key={r.key} r={r} />)}</ul>
+        <ul className="divide-y divide-border/60">{stopped.map((r) => <Row key={r.key} r={r} mayChange={household.mayChange} />)}</ul>
       </Section>
       {dismissed.length ? (
         <Section title="Dismissed" aside={`${dismissed.length}`} className="mt-8">
-          <ul className="divide-y divide-border/60">{dismissed.map((r) => <Row key={r.key} r={r} />)}</ul>
+          <ul className="divide-y divide-border/60">{dismissed.map((r) => <Row key={r.key} r={r} mayChange={household.mayChange} />)}</ul>
         </Section>
       ) : null}
     </>

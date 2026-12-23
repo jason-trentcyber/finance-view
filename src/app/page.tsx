@@ -27,7 +27,7 @@ const RENDER: Record<WidgetId, (props: { d: DashboardData }) => React.ReactNode>
 const FIT_COLUMNS = ["fit:grid-cols-1", "fit:grid-cols-1", "fit:grid-cols-2", "fit:grid-cols-3", "fit:grid-cols-2", "fit:grid-cols-3", "fit:grid-cols-3"] as const;
 
 export default async function DashboardPage() {
-  const { ledger, config, d, summary } = await loadDashboard();
+  const { ledger, config, d, summary, mayChange } = await loadDashboard();
   const visible = config.widgets.filter((w) => w.visible);
   const reviewCount = ledger.transactions.filter((t) => t.status === "needs_review").length;
 
@@ -41,7 +41,7 @@ export default async function DashboardPage() {
             {reviewCount === 0 ? "Review queue is empty" : `${reviewCount} waiting for review`}
           </Link>
           <span data-testid="filter-summary">{summary}</span>
-          <CustomizeDashboard config={config} accounts={ledger.accounts.map((a) => ({ id: a.id, name: a.name }))} months={d.allMonths.map((m) => ({ key: m, label: formatMonth(m) }))} />
+          {mayChange ? <CustomizeDashboard config={config} accounts={ledger.accounts.map((a) => ({ id: a.id, name: a.name }))} months={d.allMonths.map((m) => ({ key: m, label: formatMonth(m) }))} /> : null}
         </div>
       </div>
       <div className={cn("grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2 fit:min-h-0 fit:flex-1 fit:auto-rows-[minmax(0,1fr)] fit:gap-y-6", FIT_COLUMNS[visible.length])} data-testid="widgets">
@@ -53,7 +53,7 @@ export default async function DashboardPage() {
             </div>
           );
         })}
-        {visible.length === 0 ? <p className="text-muted-foreground">Every widget is hidden. Use Customize to show some.</p> : null}
+        {visible.length === 0 ? <p className="text-muted-foreground">Every widget is hidden.{mayChange ? " Use Customize to show some." : ""}</p> : null}
       </div>
     </div>
   );

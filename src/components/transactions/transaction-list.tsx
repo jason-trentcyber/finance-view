@@ -15,9 +15,10 @@ const TRANSFER_LABEL = { transfer: "Own-account transfer", card_payment: "Card p
  * A list rather than a wide table, so it fits a phone without sideways scrolling.
  * The readable name sits above the bank's original text, which is always shown.
  * `all` is every transaction in the household, where the other side of a
- * transfer is looked up.
+ * transfer is looked up. `mayChange` is false for a viewer (#61), who gets
+ * no Edit control: the action behind it would refuse them.
  */
-export function TransactionList({ transactions, accounts, all }: { transactions: LedgerTransaction[]; accounts: LedgerAccount[]; all: LedgerTransaction[] }) {
+export function TransactionList({ transactions, accounts, all, mayChange }: { transactions: LedgerTransaction[]; accounts: LedgerAccount[]; all: LedgerTransaction[]; mayChange: boolean }) {
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const types = new Map(accounts.map((a) => [a.id, a.type]));
   const kindOf = (accountId: string) => accountKind(types.get(accountId) ?? "");
@@ -40,7 +41,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
   return (
     <ul className="divide-y divide-border/70 border-y border-border/70" data-testid="transaction-list">
       {transactions.map((t) => {
-        const transfer = transferOf(t);
+        const transfer = mayChange ? transferOf(t) : undefined;
         return (
           <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3" data-testid="transaction">
             <div className="min-w-0">
@@ -59,7 +60,7 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
                 ) : t.status === "manual" ? (
                   <span className="text-xs text-muted-foreground">{statusLabel(t.status)}</span>
                 ) : null}
-                {"candidates" in transfer && transfer.freed && transfer.candidates.length > 0 ? (
+                {transfer && "candidates" in transfer && transfer.freed && transfer.candidates.length > 0 ? (
                   <span className="text-xs text-muted-foreground" data-testid="other-side-hint">
                     possible other side to link
                   </span>
@@ -78,19 +79,21 @@ export function TransactionList({ transactions, accounts, all }: { transactions:
             </div>
             <div className="flex flex-col items-end gap-1">
               <span className={cn("tabular-nums", t.amountCents > 0 && "text-status-good")}>{money(t.amountCents, { signed: true })}</span>
-              <CorrectDialog
-                tx={{
-                  id: t.id,
-                  originalDescription: t.originalDescription,
-                  readableName: t.readableName,
-                  categoryId: getCategory(t.categoryId)?.id ?? null,
-                  status: t.status,
-                  suggestedPattern: suggestPattern(t.originalDescription),
-                  amount: money(t.amountCents, { signed: true }),
-                }}
-                label="Edit"
-                transfer={transfer}
-              />
+              {transfer ? (
+                <CorrectDialog
+                  tx={{
+                    id: t.id,
+                    originalDescription: t.originalDescription,
+                    readableName: t.readableName,
+                    categoryId: getCategory(t.categoryId)?.id ?? null,
+                    status: t.status,
+                    suggestedPattern: suggestPattern(t.originalDescription),
+                    amount: money(t.amountCents, { signed: true }),
+                  }}
+                  label="Edit"
+                  transfer={transfer}
+                />
+              ) : null}
             </div>
           </li>
         );

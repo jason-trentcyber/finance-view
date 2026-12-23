@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { currentBudget } from "@/server/budgets";
 import { getHousehold } from "@/server/household";
 
-function Row({ l }: { l: BudgetLine }) {
+function Row({ l, mayChange }: { l: BudgetLine; mayChange: boolean }) {
   const share = l.budgetCents ? Math.min(Math.max(l.spentCents / l.budgetCents, 0), 1) : 0;
   return (
     <li className="py-4" data-testid="budget-row" data-category={l.categoryId}>
@@ -41,9 +41,11 @@ function Row({ l }: { l: BudgetLine }) {
           <div className={cn("h-full rounded-full", l.over ? "bg-status-warning" : "bg-navy")} style={{ width: `${share * 100}%` }} />
         </div>
       ) : null}
-      <div className="mt-3">
-        <BudgetEditor key={`${l.categoryId}:${l.budgetCents}`} categoryId={l.categoryId} name={l.name} budgetCents={l.budgetCents} suggestedCents={l.suggestedCents} />
-      </div>
+      {mayChange ? (
+        <div className="mt-3">
+          <BudgetEditor key={`${l.categoryId}:${l.budgetCents}`} categoryId={l.categoryId} name={l.name} budgetCents={l.budgetCents} suggestedCents={l.suggestedCents} />
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -88,11 +90,11 @@ export default async function BudgetPage() {
         Spending is counted once, on the card or account it was made from. Paying a card and moving money between your own accounts are not spending, and a refund comes off its category. The average is taken over the last twelve complete months.
       </p>
       <Section title="Budgeted" aside={`${set.length}`}>
-        {set.length ? <ul className="divide-y divide-border/60">{set.map((l) => <Row key={l.categoryId} l={l} />)}</ul> : <p className="text-sm text-muted-foreground">No category has an amount yet. Set one below.</p>}
+        {set.length ? <ul className="divide-y divide-border/60">{set.map((l) => <Row key={l.categoryId} l={l} mayChange={household.mayChange} />)}</ul> : <p className="text-sm text-muted-foreground">No category has an amount yet.{household.mayChange ? " Set one below." : ""}</p>}
       </Section>
       {unset.length ? (
         <Section title="No budget" aside={`${unset.length}`} className="mt-8">
-          <ul className="divide-y divide-border/60">{unset.map((l) => <Row key={l.categoryId} l={l} />)}</ul>
+          <ul className="divide-y divide-border/60">{unset.map((l) => <Row key={l.categoryId} l={l} mayChange={household.mayChange} />)}</ul>
         </Section>
       ) : null}
     </>
