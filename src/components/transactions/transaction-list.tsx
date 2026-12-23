@@ -41,7 +41,7 @@ export function TransactionList({ transactions, accounts, all, mayChange }: { tr
   return (
     <ul className="divide-y divide-border/70 border-y border-border/70" data-testid="transaction-list">
       {transactions.map((t) => {
-        const transfer = mayChange ? transferOf(t) : undefined;
+        const transfer = transferOf(t);
         return (
           <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3" data-testid="transaction">
             <div className="min-w-0">
@@ -60,7 +60,8 @@ export function TransactionList({ transactions, accounts, all, mayChange }: { tr
                 ) : t.status === "manual" ? (
                   <span className="text-xs text-muted-foreground">{statusLabel(t.status)}</span>
                 ) : null}
-                {transfer && "candidates" in transfer && transfer.freed && transfer.candidates.length > 0 ? (
+                {/* A hint about something to do, so only for someone who can do it. */}
+                {mayChange && "candidates" in transfer && transfer.freed && transfer.candidates.length > 0 ? (
                   <span className="text-xs text-muted-foreground" data-testid="other-side-hint">
                     possible other side to link
                   </span>
@@ -79,7 +80,7 @@ export function TransactionList({ transactions, accounts, all, mayChange }: { tr
             </div>
             <div className="flex flex-col items-end gap-1">
               <span className={cn("tabular-nums", t.amountCents > 0 && "text-status-good")}>{money(t.amountCents, { signed: true })}</span>
-              {transfer ? (
+              {mayChange ? (
                 <CorrectDialog
                   tx={{
                     id: t.id,
