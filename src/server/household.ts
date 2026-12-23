@@ -5,6 +5,7 @@ import type { DashboardConfig } from "@/config/dashboard";
 import type { IsoDate } from "@/domain/dates";
 import { isMarkedSynthetic } from "@/db/safety";
 import { visitorBudgets, visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
+import { requireMember } from "@/auth/request";
 import { getBudgets } from "./budgets";
 import { listCorrections } from "./corrections";
 import { getDb } from "./db";
@@ -29,7 +30,12 @@ export interface Household {
   synthetic(): Promise<boolean>;
 }
 
+/**
+ * With login on (ADR-0012) this is where every page asks who the request is from:
+ * without a valid session it goes to the sign-in page and nothing is read.
+ */
 export async function getHousehold(): Promise<Household> {
+  await requireMember();
   if (isDemo()) {
     const [base, visitor] = await Promise.all([demoBase(), currentVisitor()]);
     const ledger = () => visitorLedger(base, visitor);

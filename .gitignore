@@ -23,6 +23,7 @@ coverage/
 # Local synthetic database (PGlite) and test output
 .pglite/
 .pglite-e2e/
+.pglite-e2e-login/
 playwright-report/
 test-results/
 *.tsbuildinfo

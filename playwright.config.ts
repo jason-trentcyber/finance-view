@@ -26,6 +26,8 @@ export default defineConfig({
         timeout: 120_000,
         // Always the throwaway PGlite database, never a DATABASE_URL from the shell.
         // E2E_DEMO=true runs the same build in demo mode (ADR-0005).
-        env: { PGLITE_DIR: ".pglite-e2e", DATABASE_URL: "", FV_DEMO: process.env.E2E_DEMO ?? "false" },
+        // E2E_LOGIN=required switches the login on (ADR-0012); the demo ignores it, which is what that run shows.
+        // The login's own browser checks (e2e/10-login.spec.ts) start a second server with it on.
+        env: { PGLITE_DIR: ".pglite-e2e", DATABASE_URL: "", FV_DEMO: process.env.E2E_DEMO ?? "false", FINANCE_VIEW_LOGIN: process.env.E2E_LOGIN ?? "", FINANCE_VIEW_USERS_FILE: "" },
       },
 });
