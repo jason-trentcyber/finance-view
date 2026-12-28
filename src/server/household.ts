@@ -18,6 +18,8 @@ type CorrectionRow = Awaited<ReturnType<typeof listCorrections>>[number];
 
 /** Everything a page reads: the household's data, or in the demo, the current visitor's view of it. */
 export interface Household {
+  /** Whether the person asking may change anything: false for a viewer (#61). Pages leave out the controls of someone who may not. */
+  mayChange: boolean;
   ledger(): Promise<Ledger>;
   config(): Promise<DashboardConfig>;
   recurring(ledger: Ledger): Promise<RecurringWithDecision[]>;
@@ -35,11 +37,12 @@ export interface Household {
  * without a valid session it goes to the sign-in page and nothing is read.
  */
 export async function getHousehold(): Promise<Household> {
-  await requireMember();
+  const { mayChange } = await requireMember();
   if (isDemo()) {
     const [base, visitor] = await Promise.all([demoBase(), currentVisitor()]);
     const ledger = () => visitorLedger(base, visitor);
     return {
+      mayChange,
       ledger: async () => ledger(),
       config: async () => visitorConfig(base, visitor),
       recurring: async (l) => visitorRecurring(base, visitor, l),
@@ -52,6 +55,7 @@ export async function getHousehold(): Promise<Household> {
   }
   const db = await getDb();
   return {
+    mayChange,
     ledger: () => loadLedger(db),
     config: () => getDashboardConfig(db),
     recurring: (l) => getRecurring(db, l),

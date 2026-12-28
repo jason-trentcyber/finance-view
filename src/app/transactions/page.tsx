@@ -55,10 +55,10 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       </form>
       <p className="mb-2 text-sm text-muted-foreground">
         {matching.length} {show ? "guessed " : ""}transactions{q ? ` matching “${q}”` : ""}.{" "}
-        {show ? "Each was named from the built-in list of well-known merchants and nobody has checked it. " : ""}Names and categories can be corrected; the bank&apos;s description,
-        amount and date cannot.
+        {show ? "Each was named from the built-in list of well-known merchants and nobody has checked it. " : ""}
+        {household.mayChange ? <>Names and categories can be corrected; the bank&apos;s description, amount and date cannot.</> : <>The bank&apos;s description, amount and date are shown as the bank sent them.</>}
       </p>
-      <TransactionList transactions={shown} accounts={ledger.accounts} all={ledger.transactions} />
+      <TransactionList transactions={shown} accounts={ledger.accounts} all={ledger.transactions} mayChange={household.mayChange} />
       <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">
         {page > 1 ? <Link href={href(page - 1)}>← Newer</Link> : <span />}
         <span className="text-muted-foreground">
@@ -73,7 +73,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           {recent.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className={c.undoneAt ? "min-w-0 break-words text-muted-foreground line-through" : "min-w-0 break-words"}>{c.summary}</span>
-              {c.undoneAt ? <span className="shrink-0 text-xs text-muted-foreground">undone</span> : <UndoButton correctionId={c.id} />}
+              {c.undoneAt ? <span className="shrink-0 text-xs text-muted-foreground">undone</span> : household.mayChange ? <UndoButton correctionId={c.id} /> : null}
             </li>
           ))}
         </ul>
