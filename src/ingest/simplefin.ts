@@ -28,7 +28,9 @@ export function outsideRepository(name: string, env: Readonly<Record<string, str
   if (!value) throw new SimplefinError(`${name} is not set.`);
   const resolved = path.resolve(value);
   const relative = path.relative(path.resolve(root), resolved);
-  if (!relative.startsWith("..") && !path.isAbsolute(relative)) throw new SimplefinError(`${name} points inside the repository. Real data and credentials are kept outside it.`);
+  // Only ".." as a whole path part leaves the repository: a file named "..secrets" is inside it.
+  const leaves = relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+  if (!leaves) throw new SimplefinError(`${name} points inside the repository. Real data and credentials are kept outside it.`);
   return resolved;
 }
 
