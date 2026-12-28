@@ -34,9 +34,9 @@ describe("check 3: a session that outlives its member", () => {
     await addMember(place.file, "ana", PASSWORD);
     await addMember(place.file, "ben", PASSWORD);
     const [ana, ben] = [sessionFor("ana"), sessionFor("ben")];
-    expect(who(ana)).toEqual({ kind: "member", username: "ana", role: "editor" });
+    expect(who(ana)).toEqual({ kind: "member", username: "ana", role: "editor", mayChange: true });
     await remove("ana");
-    expect(who(ana)).toEqual({ kind: "nobody" });
+    expect(who(ana)).toEqual({ kind: "nobody", mayChange: false });
     // The other member's session is untouched.
     expect(who(ben)).toMatchObject({ kind: "member", username: "ben" });
   });
@@ -46,7 +46,7 @@ describe("check 3: a session that outlives its member", () => {
     const before = sessionFor("ana");
     expect(who(before).kind).toBe("member");
     await addMember(place.file, "ana", PASSWORD, "no role");
-    expect(who(before)).toEqual({ kind: "nobody" });
+    expect(who(before)).toEqual({ kind: "nobody", mayChange: false });
     expect(who(sessionFor("ana")).kind).toBe("member");
   });
 
@@ -55,7 +55,7 @@ describe("check 3: a session that outlives its member", () => {
     const before = sessionFor("ana");
     await remove("ana");
     await addMember(place.file, "ana", PASSWORD);
-    expect(who(before)).toEqual({ kind: "nobody" });
+    expect(who(before)).toEqual({ kind: "nobody", mayChange: false });
   });
 
   it("the app sees the change at the next request, with nothing restarted", async () => {
@@ -141,7 +141,7 @@ describe("check 9: members inside the repository", () => {
     const session = sessionFor("ana");
     mkdirSync(path.dirname(inside), { recursive: true });
     writeFileSync(inside, readFileSync(place.file), { mode: 0o600 });
-    expect(identify(session, NOW, insideEnv, REPOSITORY)).toEqual({ kind: "nobody" });
+    expect(identify(session, NOW, insideEnv, REPOSITORY)).toEqual({ kind: "nobody", mayChange: false });
     expect(loadMembers(insideEnv, REPOSITORY)).toEqual({ file: undefined, reason: expect.stringContaining("inside the repository") });
     // The same file outside the repository is accepted, so it is the place that was refused.
     expect(identify(session, NOW, env(), REPOSITORY).kind).toBe("member");
@@ -166,7 +166,7 @@ describe("check 9: members inside the repository", () => {
         if (where === "inside") {
           expect(loaded).toEqual({ file: undefined, reason: expect.stringMatching(refusal) });
           expect(() => membersFilePath(settings, REPOSITORY)).toThrow(refusal);
-          expect(identify("anything", NOW, settings, REPOSITORY)).toEqual({ kind: "nobody" });
+          expect(identify("anything", NOW, settings, REPOSITORY)).toEqual({ kind: "nobody", mayChange: false });
         } else {
           expect(membersFilePath(settings, REPOSITORY)).toBe(path.resolve(file));
           expect(loaded).toEqual({ file: undefined, reason: expect.stringContaining("does not exist yet") });
@@ -256,7 +256,7 @@ describe("check 9: members inside the repository", () => {
     const session = sessionFor("ana");
     for (const loose of [0o640, 0o604, 0o644, 0o660]) {
       chmodSync(place.file, loose);
-      expect(who(session), loose.toString(8)).toEqual({ kind: "nobody" });
+      expect(who(session), loose.toString(8)).toEqual({ kind: "nobody", mayChange: false });
       await expect(addMember(place.file, "ben", PASSWORD)).rejects.toThrow(/owner only/);
       await expect(remove("ana")).rejects.toThrow(/owner only/);
     }
@@ -265,13 +265,13 @@ describe("check 9: members inside the repository", () => {
   });
 
   it("with the setting on and no usable members file, nobody is signed in and nothing throws", async () => {
-    expect(identify("anything", NOW, { FINANCE_VIEW_LOGIN: "required" }, REPOSITORY)).toEqual({ kind: "nobody" });
-    expect(who("anything")).toEqual({ kind: "nobody" });
+    expect(identify("anything", NOW, { FINANCE_VIEW_LOGIN: "required" }, REPOSITORY)).toEqual({ kind: "nobody", mayChange: false });
+    expect(who("anything")).toEqual({ kind: "nobody", mayChange: false });
     writeFileSync(place.file, "not json", { mode: 0o600 });
-    expect(who("anything")).toEqual({ kind: "nobody" });
+    expect(who("anything")).toEqual({ kind: "nobody", mayChange: false });
     writeFileSync(place.file, JSON.stringify({ format: 1, secret: "short", members: [] }), { mode: 0o600 });
-    expect(who("anything")).toEqual({ kind: "nobody" });
-    expect(identify("anything", NOW, { FINANCE_VIEW_LOGIN: "required", FINANCE_VIEW_USERS_FILE: "relative/members.json" }, REPOSITORY)).toEqual({ kind: "nobody" });
+    expect(who("anything")).toEqual({ kind: "nobody", mayChange: false });
+    expect(identify("anything", NOW, { FINANCE_VIEW_LOGIN: "required", FINANCE_VIEW_USERS_FILE: "relative/members.json" }, REPOSITORY)).toEqual({ kind: "nobody", mayChange: false });
   });
 });
 

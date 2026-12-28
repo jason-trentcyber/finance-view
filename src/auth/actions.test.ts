@@ -83,7 +83,7 @@ describe("check 7: a cookie a script or another site can use", () => {
     const { name, value, options } = world.set[0]!;
     expect(name).toBe("fv_session");
     expect(options).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 30 * 24 * 3600 });
-    expect(who(value)).toEqual({ kind: "member", username: "ana", role: "editor" });
+    expect(who(value)).toEqual({ kind: "member", username: "ana", role: "editor", mayChange: true });
   });
 
   it("the cookie holds no password and no hash", async () => {
@@ -179,13 +179,13 @@ describe("check 10: sign out that does not", () => {
     world.cookie = old;
     world.set = [];
     expect(await signOut()).toBe("/sign-in");
-    expect(who(old)).toEqual({ kind: "nobody" });
+    expect(who(old)).toEqual({ kind: "nobody", mayChange: false });
     expect(world.set).toEqual([{ name: "fv_session", value: "", options: { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 } }]);
     // The member can sign in again, and gets a session that works.
     world.set = [];
     await signIn("ana", RIGHT);
     expect(who(world.set[0]!.value).kind).toBe("member");
-    expect(who(old)).toEqual({ kind: "nobody" });
+    expect(who(old)).toEqual({ kind: "nobody", mayChange: false });
   });
 
   it("one member signing out does not sign another out", async () => {

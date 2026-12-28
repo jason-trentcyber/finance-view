@@ -318,13 +318,13 @@ describe("check 11: the setting off, or the demo", () => {
     it(`${name}: nobody is asked who they are, and a session cookie is ignored, valid or forged`, async () => {
       for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
       const { identify } = await import("./identify");
-      const { whoIsAsking, refusalWithoutMember } = await import("@/auth/request");
+      const { whoIsAsking, refusalToChange } = await import("@/auth/request");
       const { proxy } = await import("@/proxy");
       for (const cookie of [undefined, session, "v1.e30.forged"]) {
         world.cookie = cookie;
-        expect(identify(cookie, Date.now())).toEqual({ kind: "open" });
-        expect(await whoIsAsking()).toEqual({ kind: "open" });
-        expect(await refusalWithoutMember()).toBeUndefined();
+        expect(identify(cookie, Date.now())).toEqual({ kind: "open", mayChange: true });
+        expect(await whoIsAsking()).toEqual({ kind: "open", mayChange: true });
+        expect(await refusalToChange()).toBeUndefined();
         for (const url of [...pages, ...routes].map(urlOf)) {
           const response = proxy(new NextRequest(`http://finance.test${url}`, { headers: cookie ? { cookie: `${SESSION_COOKIE}=${cookie}` } : {} }));
           expect(response.headers.get("x-middleware-next"), url).toBe("1");
