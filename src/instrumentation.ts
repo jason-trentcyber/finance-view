@@ -17,7 +17,12 @@ export async function register() {
       else if (members.file.members.length === 0) console.error("Login is required and the members file names no member: nobody can sign in.");
     }
     if (isDemo()) await demoBase();
-    else await getDb();
+    else {
+      const db = await getDb();
+      // The private instance syncs with the banks by itself once a day, when SimpleFIN is configured (#60). Never in the demo.
+      const { startAutoSync } = await import("@/ingest/auto-sync");
+      startAutoSync(db);
+    }
   } catch (error) {
     // The health endpoint reports it and retries; the process stays up.
     console.error(error);

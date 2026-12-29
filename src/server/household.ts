@@ -4,6 +4,7 @@ import { annotations } from "@/db/schema";
 import type { DashboardConfig } from "@/config/dashboard";
 import type { IsoDate } from "@/domain/dates";
 import { isMarkedSynthetic } from "@/db/safety";
+import { loadSyncSummary } from "@/ingest/auto-sync";
 import { visitorBudgets, visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
 import { requireMember } from "@/auth/request";
 import { getBudgets } from "./budgets";
@@ -30,6 +31,8 @@ export interface Household {
   today(): Promise<IsoDate>;
   /** Whether this is the synthetic household: always in the demo, otherwise when the database carries the seed's marker. */
   synthetic(): Promise<boolean>;
+  /** When the banks were last synced and whether the last attempt worked, or null when the app does not sync by itself (#60). */
+  syncSummary(): Promise<string | null>;
 }
 
 /**
@@ -51,6 +54,7 @@ export async function getHousehold(): Promise<Household> {
       reviewCount: async () => ledger().transactions.filter((t) => t.status === "needs_review").length,
       today: async () => base.ledger.today,
       synthetic: async () => true,
+      syncSummary: async () => null,
     };
   }
   const db = await getDb();
@@ -64,5 +68,6 @@ export async function getHousehold(): Promise<Household> {
     reviewCount: () => db.$count(annotations, eq(annotations.status, "needs_review")),
     today: () => getToday(db),
     synthetic: () => isMarkedSynthetic(db),
+    syncSummary: () => loadSyncSummary(db),
   };
 }

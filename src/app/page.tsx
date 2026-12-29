@@ -27,7 +27,7 @@ const RENDER: Record<WidgetId, (props: { d: DashboardData }) => React.ReactNode>
 const FIT_COLUMNS = ["fit:grid-cols-1", "fit:grid-cols-1", "fit:grid-cols-2", "fit:grid-cols-3", "fit:grid-cols-2", "fit:grid-cols-3", "fit:grid-cols-3"] as const;
 
 export default async function DashboardPage() {
-  const { ledger, config, d, summary, mayChange } = await loadDashboard();
+  const { ledger, config, d, summary, mayChange, syncSummary } = await loadDashboard();
   const visible = config.widgets.filter((w) => w.visible);
   const reviewCount = ledger.transactions.filter((t) => t.status === "needs_review").length;
 
@@ -41,6 +41,7 @@ export default async function DashboardPage() {
             {reviewCount === 0 ? "Review queue is empty" : `${reviewCount} waiting for review`}
           </Link>
           <span data-testid="filter-summary">{summary}</span>
+          {syncSummary ? <span data-testid="sync-status">{syncSummary}</span> : null}
           {mayChange ? <CustomizeDashboard config={config} accounts={ledger.accounts.map((a) => ({ id: a.id, name: a.name }))} months={d.allMonths.map((m) => ({ key: m, label: formatMonth(m) }))} /> : null}
         </div>
       </div>
