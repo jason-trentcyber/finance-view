@@ -55,6 +55,42 @@ export class MerchantListProvider implements NamingProvider {
   }
 }
 
+/**
+ * Asks each provider in turn, and each only about what the ones before it were
+ * not sure of. A private instance with hosted naming on uses it to put the
+ * merchant list before the model (ADR-0013), so a description the list names is
+ * never sent anywhere. It makes no request itself.
+ */
+export class InOrderProvider implements NamingProvider {
+  readonly id: string;
+
+  constructor(private readonly providers: readonly NamingProvider[]) {
+    this.id = providers.map((p) => p.id).join(", then ");
+  }
+
+  async suggest(inputs: readonly NamingInput[]): Promise<NamingSuggestion[]> {
+    const out: NamingSuggestion[] = inputs.map(() => ({ confident: false }));
+    let left = inputs.map((_, i) => i);
+    for (const provider of this.providers) {
+      if (left.length === 0) break;
+      const answers = await provider.suggest(left.map((i) => inputs[i]!));
+      const unsure: number[] = [];
+      left.forEach((i, k) => {
+        const answer = answers[k];
+        if (answer?.confident) out[i] = answer;
+        else unsure.push(i);
+      });
+      left = unsure;
+    }
+    return out;
+  }
+}
+
+/**
+ * The provider with no setting switched on, and the only one the demo ever has:
+ * the built-in merchant list. A private instance that has opted in to hosted
+ * naming gets its provider from src/naming/hosted.ts instead.
+ */
 export function defaultNamingProvider(): NamingProvider {
   return new MerchantListProvider();
 }
