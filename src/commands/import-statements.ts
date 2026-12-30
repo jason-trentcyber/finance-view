@@ -5,7 +5,9 @@ import { accounts } from "@/db/schema";
 import { OfxError } from "@/ingest/ofx";
 import { outsideRepository, SimplefinError } from "@/ingest/simplefin";
 import { planRebuild, readStatementFiles, rebuild, StatementsError } from "@/ingest/statements";
-import { defaultNamingProvider } from "@/naming/provider";
+import { instanceNaming } from "@/naming/hosted";
+import { describeReport } from "@/naming/model";
+import type { Post } from "@/naming/openrouter";
 import { exitCodeOf, type CommandContext } from "./context";
 
 /**
@@ -13,7 +15,7 @@ import { exitCodeOf, type CommandContext } from "./context";
  * `scripts/statements-import.ts` calls this; its documentation is there.
  * Exit codes: 0 done, 3 a file is unread or unplaced, 2 refused, 1 failed.
  */
-export function importStatements(ctx: CommandContext): Promise<number> {
+export function importStatements(ctx: CommandContext & { post?: Post }): Promise<number> {
   return exitCodeOf(
     async () => {
       const args = ctx.args;
@@ -98,10 +100,14 @@ export function importStatements(ctx: CommandContext): Promise<number> {
         }
         if (missing.length || unread.length) throw new StatementsError("Every file in the folder has to be read and placed first (or moved out of the folder). Nothing was written.");
 
+        // The built-in list alone, unless the instance has opted in to hosted naming (ADR-0013). A problem with that is said, and the rebuild goes on without it.
+        const naming = instanceNaming(ctx.env, ctx.cwd, ctx.post);
+        if (naming.problem) ctx.err(`hosted naming is not used: ${naming.problem}`);
         const fresh = await openDb({ url: "", dir: into });
         try {
-          const r = await rebuild(old.db, fresh.db, plan, defaultNamingProvider());
+          const r = await rebuild(old.db, fresh.db, plan, naming.provider);
           ctx.out(`REBUILT: ${r.inserted} transaction(s) written, ${r.transfersLinked} transfer(s) linked, ${r.named} named by rules, ${r.needsReview} waiting for review`);
+          if (naming.hosted) ctx.out(describeReport(naming.hosted.report()));
           ctx.out(`The new database is in ${into}. Start the app with PGLITE_DIR set to it. The old one is unchanged.`);
         } catch (error) {
           ctx.err(`The rebuild stopped part-way. Delete ${into} before trying again; the old database is unchanged.`);

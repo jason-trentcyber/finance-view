@@ -54,7 +54,7 @@ export function TransactionList({ transactions, accounts, all, mayChange }: { tr
                   </Badge>
                 )}
                 {t.status === "provider" ? (
-                  <Badge variant="outline" className="text-muted-foreground" title="Named from the built-in list of well-known merchants. Edit it if it is wrong." data-testid="guess-label">
+                  <Badge variant="outline" className="text-muted-foreground" title="A guess, from the built-in list of well-known merchants or from a model. Edit it if it is wrong." data-testid="guess-label">
                     {statusLabel(t.status)}
                   </Badge>
                 ) : t.status === "manual" ? (

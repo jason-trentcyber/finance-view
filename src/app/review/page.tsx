@@ -12,8 +12,8 @@ export default async function ReviewPage() {
     <>
       <PageHeader title="Review queue" />
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">
-        Neither a rule nor the built-in list of well-known merchants recognised these descriptions, so they stay unnamed.{" "}
-        {household.mayChange ? "Name one, and make a rule if the same merchant will come up again. " : ""}Guesses from the merchant list are not here:{" "}
+        Nothing was sure of these descriptions: no rule, not the built-in list of well-known merchants, and no model where hosted naming is on. So they stay unnamed.{" "}
+        {household.mayChange ? "Name one, and make a rule if the same merchant will come up again. " : ""}Guesses are not here:{" "}
         <Link href="/transactions?show=guesses" className="underline">
           see the guesses
         </Link>

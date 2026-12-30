@@ -190,6 +190,22 @@ export async function nameWaiting(db: Db, provider: NamingProvider): Promise<num
   return written;
 }
 
+/**
+ * What `nameWaiting` would have left to ask after `provider`: how many transactions are waiting, and the
+ * descriptions of those that no rule names and `provider` is not sure of. Reads only; nothing is written.
+ */
+export async function waitingLeftOver(db: Db, provider: NamingProvider): Promise<{ waiting: number; descriptions: string[] }> {
+  const waiting = await db
+    .select({ description: bankTransactions.originalDescription, amountCents: bankTransactions.amountCents })
+    .from(bankTransactions)
+    .innerJoin(annotations, eq(annotations.transactionId, bankTransactions.id))
+    .where(eq(annotations.status, "needs_review"));
+  const ruleRows = await db.select().from(rules);
+  const unmatched = waiting.filter((t) => !findRule(ruleRows, t.description, t.amountCents));
+  const suggestions = unmatched.length ? await provider.suggest(unmatched.map((t) => ({ description: t.description }))) : [];
+  return { waiting: waiting.length, descriptions: unmatched.filter((_, i) => !suggestions[i]?.confident).map((t) => t.description) };
+}
+
 /** Where an instance records that the pass over waiting transactions has run for this version of the merchant list. */
 export const MERCHANT_PASS_KEY = "merchant_list_pass";
 
