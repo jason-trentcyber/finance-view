@@ -9,6 +9,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# The demo's bundle leaves out the bank sync (ADR-0006 clause 1; scripts/check-container.sh fails the image if it is there).
+# Any other build, such as a private instance's npm run build, keeps it.
+ENV NEXT_PUBLIC_FV_BUILD=demo
 RUN npm run build \
  && npx tsx scripts/demo-snapshot.ts /src/demo-snapshot.json \
  && cp -r .next/static .next/standalone/.next/static
