@@ -89,6 +89,42 @@ export function pruneRecordings(dir: string, keep: ReadonlySet<string>): number 
   return stale.length;
 }
 
+export interface RecordingRun {
+  prompts: number;
+  recorded: number;
+  alreadyRecorded: number;
+  removed: number;
+  /** One reason for each request that got no answer. Nothing is written for those. */
+  failures: string[];
+}
+
+/**
+ * What `npm run eval:record` does once it has a client: asks `client` for every rendered prompt of the golden set
+ * that has no recording (or for all of them), writes one file each, and removes recordings no prompt uses.
+ * The completion is stored exactly as it came back, readable or not: the gate is what judges it.
+ */
+export async function recordMissing(options: { golden: readonly GoldenExample[]; dir: string; client: CompletionClient; all?: boolean; today: string }): Promise<RecordingRun> {
+  const requests = requestsFor(options.golden);
+  const have = options.all ? new Map<string, Recording>() : readRecordings(options.dir).recordings;
+  const run: RecordingRun = { prompts: requests.length, recorded: 0, alreadyRecorded: 0, removed: 0, failures: [] };
+  for (const request of requests) {
+    if (have.has(recordingKey(request))) {
+      run.alreadyRecorded += 1;
+      continue;
+    }
+    try {
+      // The client builds the request body from these two messages; the recording is named for that same body.
+      const completion = await options.client.complete({ system: request.messages[0]!.content, user: request.messages[1]!.content });
+      writeRecording(options.dir, request, completion, options.today);
+      run.recorded += 1;
+    } catch (error) {
+      run.failures.push(error instanceof CompletionFailure ? error.reason : `unexpected error (${error instanceof Error ? error.name : "unknown"})`);
+    }
+  }
+  run.removed = pruneRecordings(options.dir, new Set(requests.map(recordingKey)));
+  return run;
+}
+
 /**
  * Returns the recorded completion for a rendered prompt. It makes no request and holds no credential. A prompt
  * with no recording is remembered and refused; the gate turns one such prompt into a failed run.

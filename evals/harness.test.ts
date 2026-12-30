@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTED_MODEL } from "@/naming/openrouter";
 import { GOLDEN, type GoldenExample } from "./golden";
-import { BrokenInOneWay, compare, credentialNames, measure, nameKey, readRecordings, RECORDINGS_DIR, recordingKey, ReplayClient, requestsFor, runGate, writeRecording, type Baseline, type GateResult } from "./harness";
+import { CompletionFailure, type CompletionClient } from "@/naming/model";
+import { BrokenInOneWay, compare, credentialNames, measure, nameKey, readRecordings, RECORDINGS_DIR, recordingKey, recordMissing, ReplayClient, requestsFor, runGate, writeRecording, type Baseline, type GateResult } from "./harness";
 
 // Issue #3, checks 2 to 4: the harness itself, on a small invented golden set with completions written by hand
 // here and kept in a scratch folder. Nothing in this file reads or writes evals/recordings/, which holds only
@@ -253,6 +254,52 @@ describe("check 4: each metric can fail", () => {
     expect(compare("categoryAccuracy", { count: 7, of: 8 }, { count: 3, of: 4 })).toBe(1);
     expect(compare("confidentOnUncertainRate", { count: 1, of: 22 }, { count: 0, of: 15 })).toBe(-1);
     expect(compare("confidentOnUncertainRate", { count: 0, of: 22 }, { count: 1, of: 15 })).toBe(1);
+  });
+});
+
+describe("recording, with a stand-in for the model", () => {
+  // The maintainer's step, run here against a scripted client and a scratch folder: never the real model, never evals/recordings/.
+  const dir = () => path.join(scratch, "scratch-recordings");
+  const perfect = () => new BrokenInOneWay(GOLDEN, "confidentOnUncertainRate");
+
+  it("writes one file per rendered prompt, which the gate then replays with nothing unrecorded", async () => {
+    const run = await recordMissing({ golden: GOLDEN, dir: dir(), client: perfect(), today: "2026-12-30" });
+    expect(run).toEqual({ prompts: 3, recorded: 3, alreadyRecorded: 0, removed: 0, failures: [] });
+    expect(readdirSync(dir()).sort()).toEqual(requestsFor(GOLDEN).map((r) => `${recordingKey(r)}.json`).sort());
+
+    const first = await runGate({ golden: GOLDEN, recordingsDir: dir(), baselineFile, env: {}, writeBaseline: true });
+    expect(first).toMatchObject({ ok: true, unrecorded: 0 });
+    const replayed = await runGate({ golden: GOLDEN, recordingsDir: dir(), baselineFile, env: { CI: "true" } });
+    expect(replayed).toMatchObject({ ok: true, unrecorded: 0, failed: [] });
+    // This stand-in names every uncertain example, so that metric's baseline is already the worst there is: reported, not gated.
+    expect(Object.keys(replayed.notGated)).toEqual(["confidentOnUncertainRate"]);
+  });
+
+  it("records only what is missing, records everything again with all, and removes what no prompt uses", async () => {
+    await recordMissing({ golden: GOLDEN, dir: dir(), client: perfect(), today: "2026-12-30" });
+    expect(await recordMissing({ golden: GOLDEN, dir: dir(), client: perfect(), today: "2026-12-31" })).toMatchObject({ recorded: 0, alreadyRecorded: 3 });
+    expect(await recordMissing({ golden: GOLDEN, dir: dir(), client: perfect(), all: true, today: "2026-12-31" })).toMatchObject({ recorded: 3, alreadyRecorded: 0 });
+    // The first 25 descriptions alone are one prompt, the same as before; the other two recordings are now nobody's.
+    expect(await recordMissing({ golden: GOLDEN.slice(0, 25), dir: dir(), client: perfect(), today: "2026-12-31" })).toEqual({ prompts: 1, recorded: 0, alreadyRecorded: 1, removed: 2, failures: [] });
+    expect(readdirSync(dir())).toHaveLength(1);
+  });
+
+  it("writes nothing for a request that fails, says why in fixed words, and keeps a completion exactly as it came back", async () => {
+    let call = 0;
+    const flaky: CompletionClient = {
+      id: "flaky",
+      complete: async () => {
+        call += 1;
+        if (call === 2) throw new CompletionFailure("HTTP 429");
+        return "  Sorry, not JSON.\n";
+      },
+    };
+    const run = await recordMissing({ golden: GOLDEN, dir: dir(), client: flaky, today: "2026-12-30" });
+    expect(run).toEqual({ prompts: 3, recorded: 2, alreadyRecorded: 0, removed: 0, failures: ["HTTP 429"] });
+    const { recordings, problems } = readRecordings(dir());
+    expect(problems).toEqual([]);
+    expect([...recordings.values()].map((r) => [r.completion, r.recordedOn])).toEqual([["  Sorry, not JSON.\n", "2026-12-30"], ["  Sorry, not JSON.\n", "2026-12-30"]]);
+    expect(await runGate({ golden: GOLDEN, recordingsDir: dir(), baselineFile, env: {} })).toMatchObject({ ok: false, unrecorded: 1, metrics: null });
   });
 });
 
