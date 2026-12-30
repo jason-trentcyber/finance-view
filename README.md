@@ -30,7 +30,7 @@ An instruction in a prompt is a request. Anything that cannot be taken back is b
 | Every change names the model that wrote it | Pull request template | By convention; the blocking check is not built |
 | Lint and tests run before a task counts as done | Hooks | Not built |
 | Review by a separate agent on every pull request | CI check | Not built; done by hand today |
-| Model-dependent behaviour cannot regress unnoticed | Eval gate | Not built |
+| Model-dependent behaviour cannot regress unnoticed | Eval gate: a required CI check that replays recorded completions and spends nothing | Built; the first recordings and baseline are the maintainer's to add |
 
 ### When something goes wrong
 
@@ -59,13 +59,14 @@ Node 22 or later. No database server is needed: without `DATABASE_URL` the app u
 | `npm run lint` | ESLint and the TypeScript compiler |
 | `npm test` | Unit and database tests (Vitest, in-memory Postgres) |
 | `npm run build` | Production build |
+| `npm run eval` | The eval gate for transaction naming: replays recorded model completions over a synthetic golden set and holds three metrics to the committed baseline. Calls no model and needs no key ([evals/README.md](evals/README.md)) |
 | `npm run test:e2e` | Browser tests against the production build: the 390 px phone layout, the dashboard fitting one screen at 1440 x 900 and 1920 x 1080, and both colour themes with an axe contrast check (run `npm run build` first) |
 | `npm run db:reset` | Start again from a freshly generated synthetic household |
 | `E2E_DEMO=true npm run test:e2e` | The browser tests in demo mode, where every visitor's changes are their own (run `npm run build` first) |
 
 Against a Postgres server (`DATABASE_URL`), nothing is seeded unless `FV_SEED_SYNTHETIC=true`, and `npm run db:reset` refuses any database that is not marked as the synthetic household. The tests for that need a throwaway server in `TEST_DATABASE_URL`; CI provides one.
 
-CI runs lint, test, build and the browser tests on every pull request (`.github/workflows/ci.yml`). It also builds the container image, runs the browser tests and a 500-visitor load test against the running container, and validates the Kubernetes manifests.
+CI runs lint, test, build, the eval gate and the browser tests on every pull request (`.github/workflows/ci.yml`). It also builds the container image, runs the browser tests and a 500-visitor load test against the running container, and validates the Kubernetes manifests.
 
 ## The public demo
 

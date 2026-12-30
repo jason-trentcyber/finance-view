@@ -1,6 +1,6 @@
 # Requirements
 
-Status: scope settled 2026-11-30. Milestone 1 is merged except its eval gate (#3). Milestone 2, the public demo, is live at <https://finance.jtrent.dev>. Milestone 3 has started with the bank aggregator adapter (#33, ADR-0006); nothing has run against real accounts yet.
+Status: scope settled 2026-11-30. Milestone 1 is merged, its eval gate (#3) included. Milestone 2, the public demo, is live at <https://finance.jtrent.dev>. Milestone 3 has started with the bank aggregator adapter (#33, ADR-0006); nothing has run against real accounts yet.
 
 ## 1. What this is
 
@@ -88,6 +88,6 @@ Each issue states what done looks like as a check that a plausible wrong result 
 | Bank aggregator | SimpleFIN Bridge, chosen and its yearly fee approved by the maintainer on 2026-12-03 (ADR-0006). Its coverage of the private instance's institutions, investment providers in particular, is still unconfirmed and is found at the first real sync. |
 | Identity gate vendor | Not chosen. A free tier that covers a household exists; confirm before deciding. |
 | Demo capacity on the existing cluster | Settled by ADR-0005. Measured with the built image on 2026-12-01: 95 MiB idle, 167 MiB peak with 500 visitors, against a 256 Mi request and 512 Mi limit. |
-| Local and hosted model for transaction naming | Not chosen. Decided with the eval gate, on measured accuracy. |
+| Local and hosted model for transaction naming | Hosted: Claude Haiku 5.5 through OpenRouter, chosen by the maintainer on issue #3 and recorded in ADR-0013; its measured accuracy is the eval gate's baseline. Local: not chosen. |
 | PDF statement parsing | May need a second language runtime. Decided when the first real statement is parsed. |
 | Demo hostname | `finance.jtrent.dev` (issue #11). |

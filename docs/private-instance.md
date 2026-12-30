@@ -15,6 +15,7 @@ Every path and name below is an example. Put your own in their place, and keep t
 | The SimpleFIN access file | `/srv/finance-view/simplefin-access` | A credential. Readable by its owner only. |
 | The accounts file | `/srv/finance-view/simplefin-accounts.json` | What each account is (checking, card, ...), checked by a person. |
 | The members file | `/srv/finance-view/members.json` | Who may sign in: usernames, roles, password hashes and the secret that signs sessions. Readable by its owner only. |
+| The OpenRouter key file | `/srv/finance-view/openrouter-key` | Only if hosted naming is switched on (below). A credential. Readable by its owner only. |
 | Statement files | `/srv/finance-view/statements` | Downloaded from the banks, for rebuilding history. |
 | Backups | `/srv/finance-view/backups` | Copies of the above. |
 
@@ -112,6 +113,55 @@ With both `FINANCE_VIEW_SIMPLEFIN_ACCESS_FILE` and `FINANCE_VIEW_SIMPLEFIN_ACCOU
 - **Where to look.** The dashboard says "Banks last synced" with a date. If the last attempt failed, the same line says so, with the day and the reason. New transactions are on the pages at the next load; nothing is restarted.
 - **When it failed.** Nothing to do at first: it tries again the next day. If the reason is the same for several days, check the connections at the Bridge.
 - **When it says a person has to run `npm run sync`.** The app does the ordinary sync only. It does not start one that would ask for the whole year (an account new to the accounts file, a year still owed, an account the Bridge had stopped returning and now returns), and it does not set a new account's type. Stop the app, run `npm run sync`, follow what it prints, and start the app again. The daily sync carries on from there.
+
+## Hosted naming
+
+Off unless you switch it on. Without it, a transaction is named by your rules and by the built-in list of well-known merchants, nothing leaves the machine, and whatever neither names waits in the review queue.
+
+Switched on, a description that no rule and not the list can name is sent to a hosted model: Claude Haiku 5.5, through OpenRouter (ADR-0013). Read this before switching it on:
+
+- **What is sent.** The bank's description text and the list of category names. No amount, date, balance, account or identifier. A description is whatever the bank wrote, though: it can hold a person's name (a payment to someone), a town, or part of an account number, and it is sent as written. What a rule or the built-in list names is not sent at all, so a rule keeps a description on the machine.
+- **Where it goes.** To OpenRouter, and through it to the model's provider. What they keep is set by their terms and by your OpenRouter account's privacy settings; check those first.
+- **What it costs.** OpenRouter bills the key per request. Give the key a spending limit at OpenRouter.
+- **What comes back.** A sure answer names and categorises the transaction as a guess: it is labelled "guess" in every list until someone checks it, exactly like a guess from the built-in list. An unsure answer leaves the transaction in the review queue.
+- **When it fails.** A refused, failed or unreadable answer names nothing and stops nothing: the sync or import completes, and those transactions wait in the review queue.
+
+To switch it on, make a key at OpenRouter and save it, alone, in the key file, readable by its owner only:
+
+```bash
+chmod 600 /srv/finance-view/openrouter-key
+```
+
+Then add two lines to the settings file:
+
+```bash
+export FINANCE_VIEW_HOSTED_NAMING=on
+export FINANCE_VIEW_OPENROUTER_KEY_FILE=/srv/finance-view/openrouter-key
+```
+
+From then on `npm run sync`, `npm run import:statements` and the daily sync ask the model about what they bring in. Each command adds one line of counts: how many descriptions were sent, in how many requests, and how many requests got no usable answer. The daily sync writes the same line to the app's log. The key is in none of them.
+
+If the key file cannot be used, hosted naming stays off and the reason is said: by the commands on the terminal, and by the app in its log when it starts. The reasons are the same as for the members file: the setting names no file, the path is not absolute, the file is inside the checkout, others on the machine can read it (`chmod 600`), or it does not hold a key. A value of `FINANCE_VIEW_HOSTED_NAMING` other than `on` or `off` is reported and counts as off.
+
+To switch it off, remove the first line, or set it to `off`. Names already given stay as they are.
+
+A rebuild from statement files (below) names every transaction again, so with hosted naming on it sends every description in the rebuilt history that no rule and not the list names.
+
+### The transactions already waiting
+
+Switching it on does nothing for what is already in the review queue. For that, stop the app and run:
+
+```bash
+npm run name:waiting
+```
+
+This sends nothing. It prints how many transactions are waiting, and how many distinct descriptions would be sent in how many requests. To send them and store the answers:
+
+```bash
+npm run name:waiting -- --go
+```
+
+It prints counts only: descriptions sent, requests, how many transactions were named and how many still wait. Exit status 4 means a request got no usable answer; run it again, and it asks only about what is still waiting. Then start the app.
 
 ## First connection
 
@@ -246,6 +296,7 @@ With the app stopped, copy:
 - the settings file,
 - the SimpleFIN access file and the accounts file,
 - the members file,
+- the OpenRouter key file, if there is one,
 - the statements folder, if you want to rebuild again later.
 
 This copies everything under `/srv/finance-view` except the checkout and the backups themselves:
