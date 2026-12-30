@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stop: before the session ends its turn, run lint, the type check and the whole unit suite.
-# Exit 2 sends the agent back to fix them. Browser tests stay in CI; they need a build and a browser.
+# They run in the sandbox (lib.sh). Exit 2 sends the agent back to fix them. Browser tests stay in CI; they need a build and a browser.
 set -uo pipefail
 HOOK_INPUT=$(cat)
 . "$(dirname "$0")/lib.sh"
@@ -20,14 +20,16 @@ if [ "$(hook_field stop_hook_active)" = "true" ] && [ "$(cat "$state_dir/red" 2>
   exit 0
 fi
 need_node_modules
+sandbox_setup
 
-if ! out=$(npm run --silent lint 2>&1); then
+if ! out=$(sandboxed npm run --silent lint 2>&1); then
   echo "$fingerprint" > "$state_dir/red"
   send_back "Not done: lint or the type check fails (hook .claude/hooks/full-suite.sh, 'npm run lint'):" "$out"
 fi
-if ! out=$(npm test --silent 2>&1); then
+if ! out=$(sandboxed npm test --silent 2>&1); then
   echo "$fingerprint" > "$state_dir/red"
   send_back "Not done: the unit suite fails (hook .claude/hooks/full-suite.sh, 'npm test'):" "$out"
 fi
 echo "$fingerprint" > "$state_dir/green"
+say_if_unsandboxed
 exit 0
