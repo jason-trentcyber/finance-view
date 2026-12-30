@@ -170,13 +170,42 @@ describe("the main branch ruleset", () => {
   const jobNames = [...read("ci.yml").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]!.trim());
 
   it("requires every CI job by its exact name, plus PR lint and the review agent, from GitHub Actions", () => {
-    expect(jobNames).toEqual(["Lint, test and build", "Browser checks", "Container image", "Kubernetes manifests", "Secret scan"]);
+    expect(jobNames).toEqual(["Lint, test and build", "Eval gate", "Browser checks", "Container image", "Kubernetes manifests", "Secret scan"]);
     // Issue #2: "PR lint" is the job in pr-lint.yml; "Review agent" is the commit status review.yml sets.
     expect(read("pr-lint.yml")).toMatch(/^ {4}name: PR lint$/m);
     expect(read("review.yml")).toContain('context="Review agent"');
     expect(required?.required_status_checks?.map((c) => c.context)).toEqual([...jobNames, "PR lint", "Review agent"]);
     // 15368 is the GitHub Actions app, so a status from anywhere else cannot satisfy the rule.
     for (const check of required!.required_status_checks!) expect(check.integration_id, check.context).toBe(15368);
+  });
+
+  // Issue #3, check 6: the eval job is its own required check and is not path-filtered.
+  describe("the eval gate", () => {
+    const ci = read("ci.yml");
+    const triggers = ci.slice(ci.indexOf("\non:"), ci.indexOf("\npermissions:"));
+    const jobs = ci.slice(ci.indexOf("\njobs:")).split(/\n(?= {2}[a-z][a-z-]*:\n)/).slice(1);
+    const job = jobs.find((j) => /^ {4}name: Eval gate$/m.test(j));
+
+    it("is a job of its own in CI, and required to merge by its exact name", () => {
+      expect(jobs.filter((j) => /npm run eval\b/.test(j))).toEqual([job]);
+      expect(job).toMatch(/^ {2}eval:\n/);
+      expect(job).toMatch(/^ {8}run: npm run eval$/m);
+      expect(required?.required_status_checks).toContainEqual({ context: "Eval gate", integration_id: 15368 });
+    });
+
+    it("is not path-filtered and not conditional: it runs on every pull request, and a failure is a failure", () => {
+      expect(triggers).toMatch(/^ {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n$/m);
+      expect(ci).not.toMatch(/^\s*paths(-ignore)?:/m);
+      expect(job).not.toMatch(/^\s*if:/m);
+      expect(job).not.toMatch(/continue-on-error|needs:/);
+    });
+
+    it("is given no secret and no credential, and never records", () => {
+      expect(job).not.toMatch(/secrets\.|^\s*env:|environment:/m);
+      expect(job).not.toMatch(/KEY|TOKEN/);
+      expect(ci).not.toMatch(/eval:record|eval:baseline/);
+      for (const f of files) expect(read(f), f).not.toMatch(/eval:record|eval:baseline|OPENROUTER/);
+    });
   });
 
   it("requires a pull request to be tested against the current main before it merges", () => {
