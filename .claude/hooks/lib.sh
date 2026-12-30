@@ -56,7 +56,8 @@ sandbox_setup() {
     return
   fi
   # A denied path that exists is covered by an empty directory or an empty file. The repository is bound
-  # after them, so a checkout kept under a denied directory can still be read.
+  # after them, so a checkout kept under a denied directory can still be read, and a denied path inside the
+  # repository is covered after that, so the repository does not put it back.
   mapfile -d '' -t SANDBOX_ARGS < <(node -e '
     const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
     const repo = fs.realpathSync(process.cwd());
@@ -66,15 +67,18 @@ sandbox_setup() {
     const denied = [];
     for (const entry of deny) {
       const full = entry === "~" || entry.startsWith("~/") ? path.join(os.homedir(), entry.slice(1)) : path.resolve(entry);
-      let real; try { real = fs.realpathSync(full); } catch { continue; }
-      denied.push(real);
-      if (fs.statSync(real).isDirectory()) args.push("--tmpfs", real); else args.push("--ro-bind", "/dev/null", real);
+      try { denied.push(fs.realpathSync(full)); } catch {}
     }
+    const cover = (real) => (fs.statSync(real).isDirectory() ? args.push("--tmpfs", real) : args.push("--ro-bind", "/dev/null", real));
+    const inRepo = (real) => real.startsWith(repo + path.sep);
+    denied.filter((d) => !inRepo(d)).forEach(cover);
     // The one exception: a Node installed below a denied directory. Its own directory is put back, read-only,
     // or no check could run at all. Never a denied directory itself.
     const runtime = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
     if (denied.some((d) => runtime.startsWith(d + path.sep))) args.push("--ro-bind", runtime, runtime);
-    args.push("--bind", repo, repo, "--chdir", repo, "--setenv", "TMPDIR", "/tmp");
+    args.push("--bind", repo, repo);
+    denied.filter(inRepo).forEach(cover);
+    args.push("--chdir", repo, "--setenv", "TMPDIR", "/tmp");
     args.push("--unshare-net", "--unshare-pid", "--die-with-parent", "--");
     process.stdout.write(args.join("\0") + "\0");' 2> /dev/null)
   if [ "${#SANDBOX_ARGS[@]}" -eq 0 ]; then

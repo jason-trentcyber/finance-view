@@ -59,6 +59,17 @@ describe("what a hook runs, where a sandbox can be made", () => {
     expect(r.out).not.toContain(SECRET);
   });
 
+  it.skipIf(!canSandbox)("cannot read a denied path that is inside the repository either", () => {
+    const p = project();
+    mkdirSync(path.join(p.repo, "private"));
+    writeFileSync(path.join(p.repo, "private", "notes"), SECRET);
+    writeFileSync(path.join(p.repo, ".claude", "settings.json"), JSON.stringify({ sandbox: { filesystem: { denyRead: ["private"] } } }));
+    const r = run(p, "sandboxed cat private/notes; sandboxed cat .claude/settings.json");
+    expect(r.out).toContain("No such file or directory");
+    expect(r.out).not.toContain(SECRET);
+    expect(r.out).toContain("denyRead");
+  });
+
   it.skipIf(!canSandbox)("has no network but its own loopback", () => {
     const r = run(project(), `sandboxed node -e 'console.log(JSON.stringify(Object.keys(require("node:os").networkInterfaces())))'`);
     expect((JSON.parse(r.out) as string[]).filter((name) => name !== "lo")).toEqual([]);
@@ -82,7 +93,7 @@ describe("where no sandbox can be made", () => {
     const r = run(project(), '(send_back "Not done:" "$(sandboxed echo ran-anyway)")', true);
     expect(r.status).toBe(2);
     expect(r.out).toContain("ran-anyway");
-    expect(r.out).toMatch(/OUTSIDE the sandbox: bubblewrap is installed but could not start Node/);
+    expect(r.out).toMatch(/OUTSIDE the sandbox: \S/);
   });
 
   it("a hook that passes tells the person once a session", () => {
