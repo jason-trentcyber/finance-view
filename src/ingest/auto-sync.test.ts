@@ -223,6 +223,22 @@ describe("check 5: a year-long sync started by itself", () => {
     expect(calls).toEqual([]);
   });
 
+  it("an account the Bridge had stopped returning is back: one ordinary request, no year asked for, nothing imported, a person is needed", async () => {
+    // A person's sync of the whole year, in which the Bridge does not return ACT-NEW: it is remembered as not returned.
+    const both: AccountChoices = { ...CHOICES, "ACT-NEW": { name: "New Savings", type: "savings" } };
+    await syncSimplefin(db.db, { access: ACCESS, choices: both, fetch: bridge(), provider: new FakeNamingProvider(), today: FIRST_DAY, wholeYear: true });
+    writeFileSync(env.FINANCE_VIEW_SIMPLEFIN_ACCOUNTS_FILE!, JSON.stringify(both));
+    calls = [];
+
+    // The next day it is back. Its history was never fetched, so an ordinary sync cannot cover it.
+    const outcome = await run(bridge({ extraAccount: true, transactions: [["tx-1", "2026-06-02", "-4.50"]] }), FIRST_LOOK);
+    expect(outcome).toBe("needs-a-person");
+    expect(calls).toHaveLength(1);
+    expect(await db.db.select().from(bankTransactions)).toHaveLength(0);
+    expect(await meta(SYNCED_THROUGH)).toBe(FIRST_DAY);
+    expect((await readSyncStatus(db.db))?.message).toContain("stopped returning");
+  });
+
   it("an account the Bridge returns that the file does not name: one ordinary request, nothing imported, a person is needed", async () => {
     const outcome = await run(bridge({ extraAccount: true, transactions: [["tx-1", "2026-06-01", "-4.50"]] }), FIRST_LOOK);
     expect(outcome).toBe("needs-a-person");

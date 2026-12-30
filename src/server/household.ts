@@ -4,7 +4,6 @@ import { annotations } from "@/db/schema";
 import type { DashboardConfig } from "@/config/dashboard";
 import type { IsoDate } from "@/domain/dates";
 import { isMarkedSynthetic } from "@/db/safety";
-import { loadSyncSummary } from "@/ingest/auto-sync";
 import { visitorBudgets, visitorConfig, visitorCorrections, visitorLedger, visitorRecurring } from "@/demo/visitor-state";
 import { requireMember } from "@/auth/request";
 import { getBudgets } from "./budgets";
@@ -68,6 +67,11 @@ export async function getHousehold(): Promise<Household> {
     reviewCount: () => db.$count(annotations, eq(annotations.status, "needs_review")),
     today: () => getToday(db),
     synthetic: () => isMarkedSynthetic(db),
-    syncSummary: () => loadSyncSummary(db),
+    // Left out of the demo's bundle by the build flag, as in instrumentation.ts (ADR-0006 clause 1).
+    syncSummary: async () => {
+      if (process.env.NEXT_PUBLIC_FV_BUILD === "demo") return null;
+      const { loadSyncSummary } = await import("@/ingest/auto-sync");
+      return loadSyncSummary(db);
+    },
   };
 }
