@@ -11,13 +11,14 @@ import { parseAccessUrl, type Fetch } from "@/ingest/simplefin";
 import { syncSimplefin, type AccountChoices } from "@/ingest/simplefin-sync";
 import { HOSTED_MODEL, OPENROUTER_URL, type Post } from "@/naming/openrouter";
 import { FakeNamingProvider } from "@/naming/provider";
+import { importStatements } from "./import-statements";
 import { nameWaitingCommand } from "./name-waiting";
 import { sync } from "./sync";
 
 vi.mock("server-only", () => ({}));
 
 // Issue #3: where an instance calls the hosted model: the command for transactions already waiting, a sync by hand,
-// and the daily sync. Everything here is invented: the key, the credential, the account and every transaction.
+// a rebuild from statement files, and the daily sync. Everything here is invented: the key, the credential, the account and every transaction.
 
 const KEY = "sk-or-invented-0000-not-a-real-key";
 const BRIDGE_USER = "demo-user-3";
@@ -273,6 +274,106 @@ describe("npm run sync with hosted naming on", () => {
     expect(unusable.out[0]).toContain("1 named by rules, 2 waiting for review");
     expect(m.asked).toEqual([]);
     expectNothingPrivate([off.all, unusable.all].join("\n"));
+  });
+});
+
+describe("npm run import:statements with hosted naming on", () => {
+  const ACCOUNT = "simplefin:checking";
+  /** Six payments, in the synced history and in the file, so the file is placed on the account. */
+  const PAYMENTS: [day: string, cents: number][] = [
+    ["2026-06-01", -1_42],
+    ["2026-06-02", -2_42],
+    ["2026-06-03", -44_27],
+    ["2026-06-04", -5_00],
+    ["2026-06-05", -60_00],
+    ["2026-06-06", -9_50],
+  ];
+
+  const setup = async () => {
+    const folder = path.join(data, "statements");
+    const dbDir = path.join(data, "statements-db");
+    mkdirSync(folder);
+    // Five of the file's rows are the noodle bar and one is a bare card payment.
+    const rows = PAYMENTS.map(([day, cents], i) => `<STMTTRN><DTPOSTED>${day.replace(/-/g, "")}<TRNAMT>${(cents / 100).toFixed(2)}<FITID>f-${i}<NAME>${i === 5 ? DESCRIPTIONS[2] : DESCRIPTIONS[0]}</STMTTRN>`);
+    writeFileSync(
+      path.join(folder, "checking.ofx"),
+      `OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nENCODING:USASCII\nCHARSET:NONE\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><ACCTID>000111-S0009<BANKTRANLIST>${rows.join("")}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n`,
+    );
+    const h = await openDb({ url: "", dir: dbDir });
+    try {
+      await h.db.insert(accounts).values({ id: ACCOUNT, name: "Checking (invented)", institution: "Harbor Bank (invented)", type: "checking", class: "asset", source: "synced", lastUpdatedAt: new Date("2026-06-30T00:00:00Z"), sortOrder: 1 });
+      await ingest(h.db, { transactions: PAYMENTS.map(([postedOn, amountCents], i) => ({ accountId: ACCOUNT, externalId: `s-${i}`, postedOn, amountCents, description: DESCRIPTIONS[1]!, balanceCents: null })) }, new FakeNamingProvider());
+    } finally {
+      await h.close();
+    }
+    return { folder, dbDir };
+  };
+  const run = async (args: string[], env: Record<string, string>, post: Post): Promise<Ran> => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await importStatements({ args, env, cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), post });
+    return { code, out, err, all: [...out, ...err].join("\n") };
+  };
+  const rebuilt = async (dir: string) => {
+    const h = await openDb({ url: "", dir });
+    try {
+      return await h.db
+        .select({ description: bankTransactions.originalDescription, amountCents: bankTransactions.amountCents, name: annotations.readableName, status: annotations.status })
+        .from(bankTransactions)
+        .leftJoin(annotations, eq0(annotations.transactionId, bankTransactions.id))
+        .orderBy(asc(bankTransactions.postedOn));
+    } finally {
+      await h.close();
+    }
+  };
+
+  it("the check sends nothing; the rebuild names what the list cannot through the model, and adds one line of counts", async () => {
+    const s = await setup();
+    const m = model();
+    const env = { PGLITE_DIR: s.dbDir, ...hostedOn };
+
+    const check = await run([s.folder], env, m.post);
+    expect(check.code).toBe(0);
+    expect(check.all).toContain("Nothing was written. This was the check.");
+    expect(check.all).not.toContain("hosted naming");
+    expect(m.asked).toEqual([]);
+
+    const into = path.join(data, "rebuilt");
+    const ran = await run([s.folder, "--into", into, "--go"], env, m.post);
+    expect(ran.code).toBe(0);
+    expect(ran.err).toEqual([]);
+    expect(ran.all).toContain("REBUILT: 6 transaction(s) written");
+    expect(ran.out).toContain("hosted naming: 2 description(s) sent in 1 request(s)");
+    // Each distinct description from the files went once, and the synced history's own description not at all.
+    expect(m.asked).toEqual([["INVENTED NOODLE BAR 4471", "POS DEBIT PURCHASE"]]);
+    const rows = await rebuilt(into);
+    expect(rows.map((t) => [t.name, t.status])).toEqual([...Array.from({ length: 5 }, () => ["Invented Noodle Bar", "provider"]), [null, "needs_review"]]);
+    // The bank's side of every row is what the file held.
+    expect(rows.map((t) => [t.description, t.amountCents])).toEqual(PAYMENTS.map(([, cents], i) => [i === 5 ? DESCRIPTIONS[2] : DESCRIPTIONS[0], cents]));
+    expectNothingPrivate(ran.all.replaceAll(into, ""));
+  });
+
+  it("completes when the model refuses, and with an unusable key file says why and rebuilds with the list alone", async () => {
+    const s = await setup();
+    const env = { PGLITE_DIR: s.dbDir, ...hostedOn };
+
+    const refused = await run([s.folder, "--into", path.join(data, "rebuilt-a"), "--go"], env, model(402).post);
+    expect(refused.code).toBe(0);
+    expect(refused.out).toContain("hosted naming: 2 description(s) sent in 1 request(s), 1 with no usable answer (HTTP 402)");
+    expect((await rebuilt(path.join(data, "rebuilt-a"))).map((t) => t.status)).toEqual(Array.from({ length: 6 }, () => "needs_review"));
+
+    chmodSync(keyFile, 0o640);
+    const m = model();
+    const unusable = await run([s.folder, "--into", path.join(data, "rebuilt-b"), "--go"], env, m.post);
+    expect(unusable.code).toBe(0);
+    expect(unusable.err).toEqual(["hosted naming is not used: The key file can be read by others on this machine. It must be readable by its owner only (chmod 600)."]);
+    expect(unusable.all).toContain("REBUILT: 6 transaction(s) written");
+    expect(m.asked).toEqual([]);
+
+    const off = await run([s.folder, "--into", path.join(data, "rebuilt-c"), "--go"], { PGLITE_DIR: s.dbDir }, m.post);
+    expect(off.code).toBe(0);
+    expect(off.all).not.toContain("hosted naming");
+    expect(m.asked).toEqual([]);
   });
 });
 
