@@ -22,7 +22,7 @@ export class HostedNamingError extends Error {}
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Whether the instance has asked for hosted naming. Never in the demo. A value other than on or off is an error, and so is off. */
+/** Whether the instance has asked for hosted naming. Never in the demo. Unset and off both mean no; a value other than on or off is an error. */
 export function hostedNamingAsked(env: Env = process.env): boolean {
   let demo: boolean;
   try {
