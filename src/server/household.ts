@@ -30,6 +30,8 @@ export interface Household {
   today(): Promise<IsoDate>;
   /** Whether this is the synthetic household: always in the demo, otherwise when the database carries the seed's marker. */
   synthetic(): Promise<boolean>;
+  /** When the banks were last synced and whether the last attempt worked, or null when the app does not sync by itself (#60). */
+  syncSummary(): Promise<string | null>;
 }
 
 /**
@@ -51,6 +53,7 @@ export async function getHousehold(): Promise<Household> {
       reviewCount: async () => ledger().transactions.filter((t) => t.status === "needs_review").length,
       today: async () => base.ledger.today,
       synthetic: async () => true,
+      syncSummary: async () => null,
     };
   }
   const db = await getDb();
@@ -64,5 +67,11 @@ export async function getHousehold(): Promise<Household> {
     reviewCount: () => db.$count(annotations, eq(annotations.status, "needs_review")),
     today: () => getToday(db),
     synthetic: () => isMarkedSynthetic(db),
+    // Left out of the demo's bundle by the build flag, as in instrumentation.ts (ADR-0006 clause 1).
+    syncSummary: async () => {
+      if (process.env.NEXT_PUBLIC_FV_BUILD === "demo") return null;
+      const { loadSyncSummary } = await import("@/ingest/auto-sync");
+      return loadSyncSummary(db);
+    },
   };
 }

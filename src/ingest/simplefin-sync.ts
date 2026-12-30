@@ -107,6 +107,20 @@ async function recordClassChanges(db: Db, next: readonly { id: string; class: "a
   }
 }
 
+/**
+ * Thrown by an ordinary-only sync (the one the app runs by itself, #60) when the sync would ask for the whole
+ * year, and a person has to run it. `requests` is how many requests had been made: none, unless an account
+ * the Bridge had stopped returning came back in the answer.
+ */
+export class NeedsAPerson extends SimplefinError {
+  constructor(
+    message: string,
+    readonly requests: number,
+  ) {
+    super(message);
+  }
+}
+
 export type SyncResult =
   | {
       status: "needs-account-types";
@@ -141,7 +155,18 @@ async function meta(db: Db, key: string): Promise<string | null> {
  */
 export async function syncSimplefin(
   db: Db,
-  options: { access: SimplefinAccess; choices: AccountChoices; fetch: Fetch; provider: NamingProvider; today: IsoDate; wholeYear?: boolean },
+  options: {
+    access: SimplefinAccess;
+    choices: AccountChoices;
+    fetch: Fetch;
+    provider: NamingProvider;
+    today: IsoDate;
+    wholeYear?: boolean;
+    /** Only the ordinary sync: one that would ask for the whole year throws NeedsAPerson instead of asking. */
+    ordinaryOnly?: boolean;
+    /** Called once, just before the first request. Throwing from it stops the sync with nothing asked of the Bridge. */
+    beforeRequest?: () => Promise<void>;
+  },
 ): Promise<SyncResult> {
   if (await isMarkedSynthetic(db)) throw new SimplefinError("This database holds the synthetic household. Real accounts are not synced into it.");
 
@@ -159,9 +184,15 @@ export async function syncSimplefin(
   const syncedThrough = await meta(db, SYNCED_THROUGH);
   let range = syncRange(options.today, syncedThrough, firstSync);
 
+  if (options.ordinaryOnly && firstSync) {
+    const why = chosenIds.length === 0 ? "no accounts are chosen in the accounts file yet" : isNew ? "an account in the accounts file is new here" : "a year of history is still owed";
+    throw new NeedsAPerson(`The next sync would ask for the whole year, because ${why}. A person has to run it: npm run sync.`, 0);
+  }
+  await options.beforeRequest?.();
   let data = await fetchAll(options.access, range, options.fetch);
   // An account remembered as not returned has come back: its history has never been fetched, so this sync asks for the year after all.
   if (!firstSync && data.accounts.some((a) => notReturnedBefore.has(accountId(a.id)))) {
+    if (options.ordinaryOnly) throw new NeedsAPerson("An account the Bridge had stopped returning is back, and its year of history has to be asked for. A person has to run it: npm run sync.", data.requests);
     firstSync = true;
     range = syncRange(options.today, syncedThrough, true);
     const year = await fetchAll(options.access, range, options.fetch);

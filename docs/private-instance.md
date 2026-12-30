@@ -102,7 +102,16 @@ What to expect:
 
 The built-in database allows one process to open it. Stop the app before `npm run sync` or `npm run import:statements`, and start it again after. Running either while the app is up is not supported.
 
-This is a manual step for now. #60 will make the daily sync run by itself, and remove this step for the sync.
+The ordinary daily sync does not need this: the running app does it itself (next section).
+
+## The daily sync
+
+With both `FINANCE_VIEW_SIMPLEFIN_ACCESS_FILE` and `FINANCE_VIEW_SIMPLEFIN_ACCOUNTS_FILE` in the settings file, the running app syncs with the banks by itself, about once a day. Nothing else is set up for it: no cron entry and no second process. With either line missing it does not sync by itself, and says nothing about the banks.
+
+- **How often.** The app looks every hour, and makes at most one attempt in any 20 hours, counted from the last attempt whether it worked or not. The time of the last attempt is kept in the database, so restarting the app does not make another.
+- **Where to look.** The dashboard says "Banks last synced" with a date. If the last attempt failed, the same line says so, with the day and the reason. New transactions are on the pages at the next load; nothing is restarted.
+- **When it failed.** Nothing to do at first: it tries again the next day. If the reason is the same for several days, check the connections at the Bridge.
+- **When it says a person has to run `npm run sync`.** The app does the ordinary sync only. It does not start one that would ask for the whole year (an account new to the accounts file, a year still owed, an account the Bridge had stopped returning and now returns), and it does not set a new account's type. Stop the app, run `npm run sync`, follow what it prints, and start the app again. The daily sync carries on from there.
 
 ## First connection
 
@@ -134,7 +143,7 @@ This is a manual step for now. #60 will make the daily sync run by itself, and r
 
 The first sync fills the database. `npm start` on a database that is still empty stops with "The database is empty and synthetic seeding is not enabled", which is the guard doing its job.
 
-Later syncs are the same: stop the app, `npm run sync`, `npm start`. A sync that finds a new account stops again for its type. `npm run sync -- --year` asks for the whole year again; what is already there is skipped.
+Later syncs happen by themselves while the app runs (see "The daily sync"). To sync by hand: stop the app, `npm run sync`, `npm start`. A sync that finds a new account stops again for its type. `npm run sync -- --year` asks for the whole year again; what is already there is skipped.
 
 ## Updating
 
