@@ -11,7 +11,9 @@ rel=$(realpath --relative-to=. "$file" 2>/dev/null) || exit 0
 case "$rel" in ../* | node_modules/*) exit 0 ;; esac
 [ -f "$rel" ] || exit 0
 need_node_modules
+sandbox_setup
 
-out=$(npx --no-install eslint --max-warnings=0 --no-warn-ignored "$rel" 2>&1) ||
+out=$(sandboxed npx --no-install eslint --max-warnings=0 --no-warn-ignored "$rel" 2>&1) ||
   send_back "Lint failed on $rel. Fix it before moving on (hook .claude/hooks/lint-edited.sh):" "$out"
+say_if_unsandboxed
 exit 0
