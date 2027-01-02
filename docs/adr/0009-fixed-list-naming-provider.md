@@ -1,6 +1,6 @@
 # ADR-0009: a fixed list may name transactions in the image; nothing that calls a model or the network may
 
-Status: proposed 2026-12-09, in the pull request for issue #59. Decided when the maintainer merges it. Supersedes one sentence of clause 5 of ADR-0005, "no model call: the fake naming provider is the only provider in the code and the image"; the rest of that clause and that ADR stand.
+Status: proposed 2026-12-09, in the pull request for issue #59. Decided when the maintainer merges it. Supersedes one sentence of clause 5 of ADR-0005, "no model call: the fake naming provider is the only provider in the code and the image"; the rest of that clause and that ADR stand. The first item of decision 3, the test that allows exactly two providers, is superseded by ADR-0013.
 
 ## Context
 

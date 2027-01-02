@@ -68,7 +68,7 @@ export function findMember(file: MembersFile, username: string): Member | undefi
 }
 
 /** The checkout a process runs in: the nearest folder at or above `cwd` that holds `.git`, or `cwd` itself. */
-function repositoryRoot(cwd: string): string {
+export function repositoryRoot(cwd: string): string {
   let dir = path.resolve(cwd);
   for (;;) {
     if (existsSync(path.join(dir, ".git"))) return dir;
@@ -79,7 +79,7 @@ function repositoryRoot(cwd: string): string {
 }
 
 /** A path with its symbolic links followed as far as it exists, so a link cannot hide where a file really is. */
-function realPath(p: string): string {
+export function realPath(p: string): string {
   let dir = path.resolve(p);
   const rest: string[] = [];
   for (;;) {

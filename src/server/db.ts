@@ -19,6 +19,7 @@ export function getDb(): Promise<Db> {
     const { db } = await openDb();
     await ensureSynthetic(db, dbKind(), seedSynthetic);
     // Transactions that were waiting for review before the merchant list existed get one pass through it (#59).
+    // The list only, whatever the instance's settings: opening the database never sends anything (ADR-0013).
     const named = await nameWaitingOnce(db, defaultNamingProvider());
     if (named) console.log(`named ${named} transactions waiting for review from the built-in merchant list, marked as guesses`);
     return db;

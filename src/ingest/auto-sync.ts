@@ -4,7 +4,10 @@ import type { Db } from "@/db/client";
 import { isMarkedSynthetic } from "@/db/safety";
 import { householdMeta } from "@/db/schema";
 import { isDemo } from "@/demo/mode";
-import { defaultNamingProvider, type NamingProvider } from "@/naming/provider";
+import { instanceNaming } from "@/naming/hosted";
+import { describeReport } from "@/naming/model";
+import type { Post } from "@/naming/openrouter";
+import type { NamingProvider } from "@/naming/provider";
 import { outsideRepository, parseAccessUrl, redact, SimplefinError, type Fetch, type SimplefinAccess } from "./simplefin";
 import { checkChoices, NeedsAPerson, SYNCED_THROUGH, syncSimplefin, type AccountChoices } from "./simplefin-sync";
 
@@ -82,6 +85,8 @@ export interface AutoSyncOptions {
   now?: () => Date;
   fetch?: Fetch;
   provider?: NamingProvider;
+  /** How a request to the hosted model is sent, when the instance has hosted naming on. A test passes a stand-in. */
+  post?: Post;
 }
 
 /**
@@ -147,15 +152,20 @@ export async function runAutoSync(options: AutoSyncOptions): Promise<AutoSyncOut
       if (rows.length === 0) throw new TooSoon();
     };
 
+    // The built-in list alone, unless the instance has opted in to hosted naming (ADR-0013). Whatever the model
+    // does or fails to do, the sync completes: what it does not name waits for review.
+    const naming = options.provider ? null : instanceNaming(env, cwd, options.post);
     const result = await syncSimplefin(db, {
       access,
       choices,
       fetch: fetchFn,
-      provider: options.provider ?? defaultNamingProvider(),
+      provider: options.provider ?? naming!.provider,
       today: now.toISOString().slice(0, 10),
       ordinaryOnly: true,
       beforeRequest: claimed,
     });
+    // Counts and fixed words only, to the log. The key is in neither, and nothing is added to what a page shows.
+    if (naming?.hosted && naming.hosted.report().requests > 0) console.log(`auto-sync: ${describeReport(naming.hosted.report())}`);
     if (result.status === "needs-account-types") {
       return await record("needs-a-person", `${Object.keys(result.missing).length} account(s) the Bridge returned are not in the accounts file yet. A person has to run npm run sync to set their types.`);
     }
@@ -178,6 +188,9 @@ export async function runAutoSync(options: AutoSyncOptions): Promise<AutoSyncOut
 export function startAutoSync(db: Db, options: Omit<AutoSyncOptions, "db"> = {}): void {
   const env = options.env ?? process.env;
   if (g.__fvAutoSyncTimer || !autoSyncConfigured(env)) return;
+  // Hosted naming asked for and unusable is said once, as a members file that cannot be read is. It never holds the key.
+  const naming = instanceNaming(env, options.cwd ?? process.cwd(), options.post);
+  if (naming.problem) console.error(`Hosted naming is on and is not used: ${naming.problem}`);
   const tick = () => {
     runAutoSync({ ...options, db })
       .then((outcome) => {

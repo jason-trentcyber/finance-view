@@ -53,6 +53,25 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Issue #3. Replays recorded model completions over the golden set and holds three metrics to the committed
+  # baseline (evals/README.md). It spends nothing: it makes no request, is given no secret, and fails itself if a
+  # model provider's credential is present. It runs on every pull request whatever paths changed, as its own check.
+  eval:
+    name: Eval gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Replay the recordings and hold the metrics to the baseline
+        run: npm run eval
+
   browser:
     name: Browser checks
     runs-on: ubuntu-latest

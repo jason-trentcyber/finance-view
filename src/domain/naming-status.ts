@@ -2,7 +2,7 @@ import type { LedgerTransaction } from "./ledger";
 
 type Status = LedgerTransaction["status"];
 
-/** A transaction named by the built-in merchant list: a guess a person has not checked. */
+/** A transaction named by the built-in merchant list or, on an instance with hosted naming on, by a model (ADR-0013): a guess a person has not checked. */
 export function isGuess(t: { status: Status }): boolean {
   return t.status === "provider";
 }
@@ -23,7 +23,7 @@ export function statusLabel(status: Status): string | null {
 export function namedBy(status: Status): string {
   switch (status) {
     case "provider":
-      return "A guess from the built-in list of well-known merchants. Nobody has checked it; saving makes it yours.";
+      return "A guess from the built-in list of well-known merchants or, on an instance with hosted naming switched on, from a model. Nobody has checked it; saving makes it yours.";
     case "rule":
       return "Named by a rule.";
     case "manual":

@@ -15,7 +15,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = one(sp.q).trim().slice(0, 100);
   const account = one(sp.account);
-  // "guesses": only transactions the built-in merchant list named, so a person can scan them.
+  // "guesses": only transactions the built-in merchant list or a model named, so a person can scan them.
   const show = one(sp.show) === "guesses" ? "guesses" : "";
   const page = Math.max(1, Number.parseInt(one(sp.page), 10) || 1);
 
@@ -55,7 +55,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       </form>
       <p className="mb-2 text-sm text-muted-foreground">
         {matching.length} {show ? "guessed " : ""}transactions{q ? ` matching “${q}”` : ""}.{" "}
-        {show ? "Each was named from the built-in list of well-known merchants and nobody has checked it. " : ""}
+        {show ? "Each is a guess, from the built-in list of well-known merchants or from a model where hosted naming is on, and nobody has checked it. " : ""}
         {household.mayChange ? <>Names and categories can be corrected; the bank&apos;s description, amount and date cannot.</> : <>The bank&apos;s description, amount and date are shown as the bank sent them.</>}
       </p>
       <TransactionList transactions={shown} accounts={ledger.accounts} all={ledger.transactions} mayChange={household.mayChange} />

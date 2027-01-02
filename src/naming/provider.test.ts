@@ -1,10 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { OPENROUTER_URL } from "./openrouter";
 import * as providerModule from "./provider";
 
-// Milestone 2, check 4 said the fake provider was the only one (ADR-0005 clause 5). ADR-0009 replaces that:
+// Milestone 2, check 4 said the fake provider was the only one (ADR-0005 clause 5). ADR-0009 replaced that:
 // no naming provider in the image calls a model or makes a network request, and a fixed list is allowed.
+// ADR-0013 adds a provider that asks a model, for a private instance that opts in, and supersedes the test
+// ADR-0009 named, which allowed two providers by name. What holds now is below.
 
 const SRC = path.resolve(import.meta.dirname, "..");
 
@@ -17,26 +20,60 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("naming providers", () => {
-  it("ADR-0009: every naming provider in the code is a fixed list or the fake, and none can make a request", () => {
-    const providers = sourceFiles(SRC).flatMap((file) => {
-      const source = readFileSync(file, "utf8");
-      return [...source.matchAll(/class (\w+)[^{]*\bimplements\b[^{]*\bNamingProvider\b/g)].map((m) => ({ file: path.relative(SRC, file), name: m[1]!, source }));
-    });
-    expect(providers.map((p) => `${p.file}: ${p.name}`).sort()).toEqual(["naming/provider.ts: FakeNamingProvider", "naming/provider.ts: MerchantListProvider"]);
+  const read = (file: string) => readFileSync(path.join(SRC, file), "utf8");
+  const importsOf = (source: string) => [...source.matchAll(/^import [^;]*? from "([^"]+)";$/gm)].map((m) => m[1]!);
+  const REQUEST = /\bfetch\(|XMLHttpRequest|WebSocket|node:(http|https|net|dns|tls)|from "(http|https|net|dns|tls)"|require\(/;
+  const files = sourceFiles(SRC).map((file) => ({ file: path.relative(SRC, file).split(path.sep).join("/"), source: readFileSync(file, "utf8") }));
 
-    // The list the merchant provider answers from, and the file every provider lives in.
+  it("ADR-0013: the naming providers in the code are these four, and only the hosted client can make a request", () => {
+    const providers = files.flatMap(({ file, source }) => [...source.matchAll(/class (\w+)[^{]*\bimplements\b[^{]*\bNamingProvider\b/g)].map((m) => `${file}: ${m[1]}`));
+    expect(providers.sort()).toEqual(["naming/model.ts: ModelNamingProvider", "naming/provider.ts: FakeNamingProvider", "naming/provider.ts: InOrderProvider", "naming/provider.ts: MerchantListProvider"]);
+
+    // The fixed list, the fake and the in-order chain: nothing beyond their own modules, and no way to make a request (ADR-0009 decision 2).
     for (const file of ["naming/provider.ts", "naming/merchants.ts"]) {
-      const source = readFileSync(path.join(SRC, file), "utf8");
-      const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+      const imports = importsOf(read(file));
       expect(imports.every((i) => i === "@/domain/categories" || i === "./merchants"), `${file}: ${imports.join(", ")}`).toBe(true);
-      expect(source, file).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|node:(http|https|net|dns|tls)|from "(http|https|net|dns|tls)"|require\(/);
+      expect(read(file), file).not.toMatch(REQUEST);
+    }
+    // The provider that asks a model, and its prompt and parser, make no request themselves: they are handed something that does.
+    for (const file of ["naming/model.ts", "naming/prompt.ts"]) {
+      const imports = importsOf(read(file));
+      expect(imports.every((i) => i === "@/domain/categories" || i === "./prompt" || i === "./provider"), `${file}: ${imports.join(", ")}`).toBe(true);
+      expect(read(file), file).not.toMatch(REQUEST);
+    }
+    // One file names the model's host and sends to it. The settings file is the only one that constructs its client.
+    expect(files.filter((f) => /openrouter\.ai/i.test(f.source)).map((f) => f.file)).toEqual(["naming/openrouter.ts"]);
+    expect(files.filter((f) => /new OpenRouterClient\(/.test(f.source)).map((f) => f.file)).toEqual(["naming/hosted.ts"]);
+    expect(files.filter((f) => /new ModelNamingProvider\(/.test(f.source)).map((f) => f.file)).toEqual(["naming/hosted.ts"]);
+  });
+
+  it("ADR-0013: the hosted provider is reached only from the commands and the daily sync, which the demo's bundle leaves out", () => {
+    const importers = (pattern: RegExp) => files.filter((f) => pattern.test(f.source)).map((f) => f.file).sort();
+    // Whoever can end up holding the hosted provider, by any import, static or not.
+    expect(importers(/["']@\/naming\/hosted["']|["']\.\/hosted["']/)).toEqual(["commands/import-statements.ts", "commands/name-waiting.ts", "commands/sync.ts", "ingest/auto-sync.ts"]);
+    expect(importers(/["']@\/naming\/openrouter["']|["']\.\/openrouter["']/)).toEqual(["commands/import-statements.ts", "commands/name-waiting.ts", "commands/sync.ts", "ingest/auto-sync.ts", "naming/hosted.ts"]);
+    // The commands are run by npm from scripts/, never by the app.
+    expect(importers(/["']@\/commands\//)).toEqual([]);
+    // The app reaches the daily sync in two places, each a dynamic import after the build flag is tested on the spot,
+    // so the demo's build drops the import and everything behind it (scripts/check-container.sh looks for the host in the image).
+    const viaSync = files.filter((f) => /["']@\/ingest\/auto-sync["']/.test(f.source));
+    expect(viaSync.map((f) => f.file).sort()).toEqual(["instrumentation.ts", "server/household.ts"]);
+    // The image check looks for the host the client really uses.
+    expect(readFileSync(path.join(SRC, "..", "scripts", "check-container.sh"), "utf8")).toContain(new URL(OPENROUTER_URL).host.replace(".", "\\."));
+    for (const { file, source } of viaSync) {
+      const uses = [...source.matchAll(/^.*["']@\/ingest\/auto-sync["'].*$/gm)].map((m) => m[0]);
+      for (const use of uses) expect(use, file).toMatch(/await import\("@\/ingest\/auto-sync"\)/);
+      const guard = source.search(/process\.env\.NEXT_PUBLIC_FV_BUILD (!==|===) "demo"/);
+      expect(guard, `${file}: the build flag is tested before the import`).toBeGreaterThan(-1);
+      expect(guard).toBeLessThan(source.indexOf('import("@/ingest/auto-sync")'));
     }
   });
 
-  it("the merchant list and the fake are the only providers, and the merchant list is the default", () => {
+  it("the default is the merchant list, with no setting read and no request possible", () => {
     const classes = Object.entries(providerModule).filter(([, v]) => typeof v === "function" && /^class /.test(String(v)));
-    expect(classes.map(([k]) => k).sort()).toEqual(["FakeNamingProvider", "MerchantListProvider"]);
+    expect(classes.map(([k]) => k).sort()).toEqual(["FakeNamingProvider", "InOrderProvider", "MerchantListProvider"]);
     expect(providerModule.defaultNamingProvider()).toBeInstanceOf(providerModule.MerchantListProvider);
+    expect(read("naming/provider.ts")).not.toMatch(/process\.env/);
   });
 
   it("the fake provider is never sure unless a test gives it answers, and makes no request", async () => {
