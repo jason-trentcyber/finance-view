@@ -1,0 +1,15 @@
+{
+  "model": "anthropic/claude-haiku-5.5",
+  "readableNameAccuracy": {
+    "count": 51,
+    "of": 51
+  },
+  "categoryAccuracy": {
+    "count": 51,
+    "of": 51
+  },
+  "confidentOnUncertainRate": {
+    "count": 0,
+    "of": 22
+  }
+}
