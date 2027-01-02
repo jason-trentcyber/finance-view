@@ -30,7 +30,7 @@ An instruction in a prompt is a request. Anything that cannot be taken back is b
 | Every change names the model that wrote it | Pull request template | By convention; the blocking check is not built |
 | Lint and tests run before a task counts as done | Hooks | Not built |
 | Review by a separate agent on every pull request | CI check | Not built; done by hand today |
-| Model-dependent behaviour cannot regress unnoticed | Eval gate: a required CI check that replays recorded completions and spends nothing | Built; the first recordings and baseline are the maintainer's to add |
+| Model-dependent behaviour cannot regress unnoticed | Eval gate: a required CI check that replays recorded completions and spends nothing | Built; the maintainer recorded the first completions and committed the first baseline on 2027-01-02 (#94) |
 
 ### When something goes wrong
 
